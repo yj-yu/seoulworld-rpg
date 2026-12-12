@@ -87,8 +87,9 @@ export function createRegionalCrowd(data, toXZ) {
     const t = termOpen(h) ? tm.find(q => Math.hypot(q.x - x, q.z - z) < TERM_CR) : null;
     const hh = ((h % 24) + 24) % 24, tp = !t ? 1 : (wd === 5 && hh >= 15 && hh < 21) || (wd === 0 && hh >= 13 && hh < 20) ? TERM_PEAK : wd === 6 && hh >= 8 && hh < 12 ? 1.2 : 1;
     const f = p * (m ? byHour(MKT_HOUR, h) * (we ? MKT_WE : 1) : 1) * (t ? TERM_MUL * tp : 1);
-    // more people in view where the place lifts the street above its peak (busy downtown weekends, student streets), up to PLACE_CAP more
-    const extra = base => Math.round(base * PLACE_CAP * Math.min(1, Math.max(0, b - 1)));
+    // more people in view where the place lifts the street above its peak (busy downtown weekends, student streets, the Friday and
+    // Saturday nights out), up to PLACE_CAP more
+    const extra = base => Math.round(base * PLACE_CAP * Math.min(1, Math.max(0, p - 1)));
     return { f, market: m?.name || null, terminal: t?.name || null, night: n.name, nightW: n.w, down: dw.w > 0 ? dw.name : null, uni: uw.w > 0 ? uw.name : null, mul, we,
       cap: base => Math.max(CROWD_FLOOR, Math.round(base * Math.min(1, p)) + extra(base) + (m ? MKT_CAP : 0) + (t ? TERM_CAP : 0)) };
   }

@@ -33,7 +33,8 @@ const walls = o => both(createWallUnits(o), both(ext(o, 'villa-windows.js'), ext
 // 입간판 층 = 입간판 + 상가 1층 앞(public/props/shop-fronts.js: 셔터,유리문,진열대,탁자,배달 오토바이)
 // 입간판 층 = sidewalk-boards + (상가 1층 앞 public/props/shop-fronts.js + 지방 읍내 저층 가게 앞 public/props/town-fronts.js): .life = 상가 1층 앞, .life.life = 읍내 가게
 //   .life.life.life = 지방 주택가 골목 편의점,24시간 가게 앞(public/props/corner-stores.js: 유리 전면, 간판 함, 밤에도 켜진 실내 빛,간판 면; 읍내 가게는 그대로 .life.life 항목)
-const fronts = o => both(createSidewalkBoards(o), both(ext(o, 'shop-fronts.js'), both(ext(o, 'town-fronts.js'), ext(o, 'corner-stores.js'))));
+//   .life × 4 = 지방 번화가 좁은 상가 골목,보행 거리 밤 가로등과 빛 웅덩이(public/props/downtown-lamps.js, 추정; 편의점은 그대로 .life.life.life 항목)
+const fronts = o => both(createSidewalkBoards(o), both(ext(o, 'shop-fronts.js'), both(ext(o, 'town-fronts.js'), both(ext(o, 'corner-stores.js'), ext(o, 'downtown-lamps.js')))));
 // 교회 첨탑 층 = civic-props + 지방 교회 밤 네온 십자가,이름 교회 옥상 십자가 탑(public/props/church-lights.js): .life,
 //   지방 학교 운동장,학교 동 외벽,창 띠,시계(public/props/school-yards.js): .life.life,
 //   지방 관공서,병원 앞 게양대,표지판,주차장 칸(public/props/civic-sites.js): .life.life.life
