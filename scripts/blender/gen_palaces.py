@@ -682,7 +682,7 @@ def building(b, r, idx_total):
                     box(F, u - 0.42, u + 0.42, v - 0.42, v + 0.42, floor, ytop, 0xd2cbbd, top=False)
                 else:
                     column(F, u, v, floor, ytop, 0.46, 0xd2cbbd, 10)
-        # 기둥머리를 잇는 가로·세로 보와 단청을 두른 마루 끝.
+        # 기둥머리를 잇는 가로, 세로 보와 단청을 두른 마루 끝.
         for v in vs:
             box(F, us[0] - 0.6, us[-1] + 0.6, v - 0.21, v + 0.21, ytop - 0.32, ytop, 0x654331, bottom=True, top=False)
         for u in us:

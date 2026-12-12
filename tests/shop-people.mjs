@@ -65,7 +65,9 @@ function open(sk, hour, name = '석촌 손칼국수') {
   assert.equal(got, 2, 'both dishes arrive (' + [...st2] + ')');
   assert.ok(st2.has('take') && st2.has('bring'));
   // 말 걸기
-  const c = now.list.find(r => r[2] === 'cust' && r[4] === 'sit'), out = [];
+  // 배달을 기다리는 동안 기존 손님은 식사를 마치고 나갈 수 있다.
+  const c = a.sp.info().list.find(r => r[2] === 'cust' && r[4] === 'sit'), out = [];
+  assert.ok(c, 'a seated customer remains after serving');
   a.sp.near(c[5] + 0.5, c[6], out);
   assert.equal(out[0]?.kind, 'talk'); out[0].run(); assert.ok(a.N.opened, 'talk opens the citizen drawer');
   a.sp.dispose(); assert.equal(a.N.guests.length, 0); assert.equal(a.N.guestOnly, false);
