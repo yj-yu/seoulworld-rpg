@@ -27,10 +27,10 @@ export function createSeasonFx() {
     const r = pickRule(cityId, month, tod), key = r ? cityId + ':' + r.id : null;
     if (on && W.mode !== on.mode) { skip = onKey; on = onKey = null; } // 다른 쪽이 바꿈: 손 떼고 이 연출은 건너뜀
     // 옆 도시가 같은 모드(강원 눈 → 강원 눈)면 날씨는 그대로 두고 연출만 넘김(맑음으로 깜빡이지 않게)
-    if (on && key !== onKey && r && r.mode === on.mode) { on = r; onKey = key; ev.applied = r; return ev; }
+    if (on && key !== onKey && r && r.id === on.id) { on = r; onKey = key; ev.applied = r; return ev; }
     if (on && key !== onKey) { W.setWeather(prev || 'clear', true); on = onKey = null; ev.restored = true; }
     if (skip && key !== skip) skip = null;
-    if (r && !on && key !== skip && W.mode === 'clear') { prev = W.mode; W.setWeather(r.mode, true); on = r; onKey = key; ev.applied = r; }
+    if (r && !on && key !== skip && W.mode === 'clear') { prev = W.mode; W.setWeather(r.mode, true, false, r.id === 'sea-fog'); on = r; onKey = key; ev.applied = r; }
     return ev;
   }
   // 모듈을 내릴 때 등: 아직 빌린 상태면 되돌림

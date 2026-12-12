@@ -15,7 +15,7 @@ export const WEATHER_LABELS = {
 };
 
 const M_FLOWS = [[37.445, 126.964, .048, 4.6], [37.6585, 126.978, .062, 5.2], [37.5512, 126.9882, .026, 3.4]];
-const N = 850, _sw = { x: 0, y: 0, z: 0 }, _cw = { x: 0, y: 0, z: 0 }, _fc = new THREE.Color();
+const N = 850, _sw = { x: 0, y: 0, z: 0 }, _cw = { x: 0, y: 0, z: 0 };
 const wrap = (v, s) => v > s ? v - s * 2 : v < -s ? v + s * 2 : v;
 const rnd = s => (Math.random() - .5) * s;
 
@@ -31,10 +31,11 @@ function makeSnowTex() {
 // 미세먼지 '나쁨' 이상 (환경부 예보 등급: 초미세먼지 PM2.5 36 이상, 미세먼지 PM10 81 이상, ㎍/㎥)이면 맑은 날도 뿌옇게(haze)
 export const DUST_BAD = { pm25: 36, pm10: 81 };
 export const dustBad = a => (a?.pm25 ?? -1) >= DUST_BAD.pm25 || (a?.pm10 ?? -1) >= DUST_BAD.pm10;
+const fogCode = c => c === 45 || c === 48;
 export function liveMode(cur, c = cur?.weather_code ?? 0, wind = cur?.wind_speed_10m ?? 0, air = null) {
   return (cur?.snowfall || 0) > 0 || (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow'
     : (cur?.rain || 0) > 0 || (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain'
-    : c === 45 || c === 48 || dustBad(air) ? 'haze' : wind >= 8.5 ? 'wind' : 'clear';
+    : fogCode(c) || dustBad(air) ? 'haze' : wind >= 8.5 ? 'wind' : 'clear';
 }
 
 // 실황을 못 받을 때(오프라인, 막힌 망) 쓰는 기온: 기상청 서울(108) 기후평년값 1991~2020 월평균기온을 달 가운데 날끼리 이어
@@ -98,10 +99,13 @@ export function createWeatherSystem({ scene, origin = SEOUL_ORIGIN, streamer = n
     out.x = wx; out.y = wy; out.z = wz; return out;
   }
 
-  function setWeather(nextMode, silent = false, instant = false) {
+  // haze는 마스크와 대기질 UI가 공유한다. 짙은 안개 여부만 렌더링에 별도로 전달한다.
+  const fogRanges = { haze: [420, 4600], rain: [360, 3400], snow: [300, 2900] };
+  let foggy = false, lastDustFar;
+  function setWeather(nextMode, silent = false, instant = false, denseFog = false) {
     const idx = WEATHER_MODES.indexOf(nextMode);
     if (idx < 0) return mode;
-    modeIdx = idx; mode = WEATHER_MODES[idx];
+    modeIdx = idx; mode = WEATHER_MODES[idx]; foggy = denseFog;
     lineMesh.visible = mode === 'rain' || mode === 'wind';
     snowMesh.visible = mode === 'snow';
     if (instant) sync(1);
@@ -140,8 +144,8 @@ export function createWeatherSystem({ scene, origin = SEOUL_ORIGIN, streamer = n
       const want = liveMode(cur, c, liveData.windSpeedMs, liveData);
       if (autoMode === null || mode === autoMode) {
         // 미세먼지 때문에 뿌옇게 바뀌는 순간 한 번만 알린다 (안개 코드 45, 48이면 그냥 안개)
-        if (want === 'haze' && mode !== 'haze' && c !== 45 && c !== 48) onToast?.('🌫️ 실제 미세먼지가 나빠서 하늘이 뿌옇게 보여요');
-        setWeather(want, true); autoMode = want;
+        if (want === 'haze' && mode !== 'haze' && !fogCode(c)) onToast?.('🌫️ 실제 미세먼지가 나빠서 하늘이 뿌옇게 보여요');
+        setWeather(want, true, false, fogCode(c)); autoMode = want;
       }
     } catch { fb(); }
     finally { if (tmr) clearTimeout(tmr); }
@@ -166,10 +170,14 @@ export function createWeatherSystem({ scene, origin = SEOUL_ORIGIN, streamer = n
     const cx = focusPos ? focusPos.x : 0, cy = focusPos ? focusPos.y : 20, cz = focusPos ? focusPos.z : 0;
     const fog = scene.fog;
     if (fog) {
-      const f = { haze: [420, 4600], rain: [360, 3400], snow: [300, 2900] }[mode];
-      if (f) {
-        fog.near = Math.min(fog.near, f[0]); fog.far = Math.min(fog.far, f[1]);
-        if (mode === 'haze' && todId !== 'night') fog.color.lerp(_fc.setHex(0xc5cacf), Math.min(1, dt * 2.5));
+      // main.upFog가 매 프레임 설정하는 시간대와 고도별 시정에서 먼지로는 3%만 감쇠.
+      // 안개색을 매 프레임 회색으로 섞으면 맑아진 뒤에도 하늘색이 돌아오지 않는다.
+      if (mode === 'haze' && !foggy) {
+        // 카메라 갱신 없이 날씨만 갱신하는 경우에도 감쇠는 한 번만.
+        if (fog.far !== lastDustFar) lastDustFar = fog.far = fog.far - (fog.far - fog.near) * .03;
+      } else if (fogRanges[mode]) {
+        const [near, far] = fogRanges[mode];
+        fog.near = Math.min(fog.near, near); fog.far = Math.min(fog.far, far);
       }
     }
     if (mode === 'rain' || mode === 'wind') {

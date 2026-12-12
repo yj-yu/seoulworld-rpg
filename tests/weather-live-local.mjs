@@ -16,7 +16,8 @@ const AIR = { v: { pm2_5: 12, pm10: 30 } };
 globalThis.fetch = async url => { if (/air-quality/.test(url)) return { ok: true, json: async () => ({ current: AIR.v }) }; calls.push(String(url)); return { ok: true, json: async () => ({ current: NOW.v }) }; };
 const flush = () => new Promise(r => setTimeout(r, 0));
 
-const W = createWeatherSystem({ scene: new THREE.Scene(), origin: O, autoFetch: true });
+const scene = new THREE.Scene();
+const W = createWeatherSystem({ scene, origin: O, autoFetch: true });
 await flush();
 assert.equal(calls.length, 1); assert.match(calls[0], /latitude=37\.6&longitude=127/);
 // 부산 서면, 비
@@ -59,5 +60,52 @@ console.log('ok 5: 미세먼지 나쁨 -> haze');
 const { readFileSync } = await import('node:fs');
 assert.match(readFileSync(new URL('../public/news/news.js', import.meta.url), 'utf8'), /if \(W\.liveData\?\.live\) \{ if \(wxApplied\)/);
 assert.match(readFileSync(new URL('../public/journey/city-discovery.js', import.meta.url), 'utf8'), /if \(G\?\.weather\?\.liveData\?\.live\) \{ if \(season\.active\) season\.release/);
+// main.upFog resets these distances every frame. THREE.Fog mixes with smoothstep in view depth.
+const { todPresets } = JSON.parse(readFileSync(new URL('../public/data/world-static.json', import.meta.url)));
+const noon = todPresets.find(p => p.id === 'noon');
+const frame = (p = noon, altitude = 0) => {
+  scene.fog = new THREE.Fog(p.fogColor, p.fogNear + altitude * 2.5, p.fogFar + altitude * 6);
+  W.update(1 / 60, null, p.id);
+  return scene.fog;
+};
+const contrast = (fog, depth) => 1 - THREE.MathUtils.smoothstep(depth, fog.near, fog.far);
+for (const p of todPresets) for (const altitude of [0, 800]) {
+  const dust = frame(p, altitude);
+  const clear = new THREE.Fog(p.fogColor, p.fogNear + altitude * 2.5, p.fogFar + altitude * 6);
+  assert.equal(dust.color.getHex(), p.fogColor);
+  assert.ok(dust.far < clear.far && dust.far >= clear.far * .96);
+  for (const depth of [300, 2000, 4000, 6000, 8000]) {
+    assert.ok(contrast(dust, depth) >= contrast(clear, depth) - .03, p.id + ' ridge at ' + depth);
+  }
+}
+const dusty = frame();
+const farBefore = dusty.far;
+for (let i = 0; i < 120; i++) W.update(1 / 60);
+assert.equal(dusty.far, farBefore);
+assert.equal(dusty.color.getHex(), noon.fogColor);
+assert.ok(contrast(dusty, 6000) > .3, '6 km ridge remains visible in midday dust');
+for (const [code, mode, far] of [[45, 'haze', 4600], [48, 'haze', 4600], [61, 'rain', 3400], [73, 'snow', 2900]]) {
+  NOW.v.weather_code = code;
+  await W.liveTick(at(35.87, 128.6), true);
+  assert.equal(W.mode, mode);
+  assert.equal(frame().far, far);
+  assert.equal(contrast(frame(), 6000), 0);
+  assert.equal(W.liveData.pm25, 48);
+}
+NOW.v.weather_code = 0;
+AIR.v = { pm2_5: 12, pm10: 151 };
+await W.liveTick(at(35.87, 128.6), true);
+assert.equal(W.liveData.pm10, 151);
+assert.equal(frame().far, dusty.far);
+const { createSeasonFx } = await import('../public/journey/season-core.js');
+const season = createSeasonFx();
+W.setWeather('clear', true);
+season.step('부산', 7, 'morning', W);
+assert.equal(frame().far, 4600);
+season.step('대구', 7, 'noon', W);
+assert.equal(frame().far, dusty.far);
+season.release(W);
+assert.equal(frame().far, noon.fogFar);
+console.log('ok 6: dust preserves ridge contrast, rain, snow and sea fog retain distinct ranges');
 W.dispose();
 console.log('ok 4: 코드 -> 모드, 문구');
