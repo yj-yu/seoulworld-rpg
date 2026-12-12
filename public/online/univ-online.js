@@ -117,10 +117,10 @@ export function createOnline(g) {
     shirt?.color.set(color);
     root.add(person); group.add(root);
     const e = { id: o.id, color, root, person, legs: person.userData, suit: null, car: null, carId: '', carLoading: '', label: null, labelKey: '', bub: null, bubT: 0,
-      has: false, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, vx: 0, vy: 0, vz: 0, pAt: 0, yaw: 0, tyaw: 0, mode: 'w', cellKey: '', phase: 0, name: '', dist: 0 };
+      av: null, avTok: '', has: false, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, vx: 0, vy: 0, vz: 0, pAt: 0, yaw: 0, tyaw: 0, mode: 'w', cellKey: '', phase: 0, name: '', dist: 0 };
     peers.set(o.id, e); return e;
   }
-  function dropPeer(e) { group.remove(e.root); dropSprite(e.label); dropSprite(e.bub); dispose(e.person); dispose(e.suit); peers.delete(e.id); }   // 차 모형은 차고 캐시와 지오메트리를 같이 써서 버리지 않는다
+  function dropPeer(e) { e.avTok = ''; e.av?.dispose(); e.av = null; group.remove(e.root); dropSprite(e.label); dropSprite(e.bub); dispose(e.person); dispose(e.suit); peers.delete(e.id); }   // 차 모형은 차고 캐시와 지오메트리를 같이 써서 버리지 않는다
   function setLabel(e) {
     const key = e.name + '|' + e.mode;
     if (key === e.labelKey) return;
@@ -149,7 +149,21 @@ export function createOnline(g) {
   }
 
   // ───────── 받기: 서버 state(10Hz) → 자리 풀기, 속도 추정 ─────────
-  const LOOK_C = /^c(\d{1,3})x(\d{1,3})y(\d{1,2})$/, LOOK_M = /^m([wdafp])([a-z0-9]{0,14})$/;
+  const LOOK_C = /^c(\d{1,3})x(\d{1,3})y(\d{1,2})$/, LOOK_M = /^m([wdafp])([a-z0-9]{0,14})$/, LOOK_V = /^v[0-9a-z]{15}$/;
+  // 다른 플레이어의 꾸민 외형(v 토큰, public/avatar/avatar.js tok)을 내 아바타와 같은 시스템으로 짓는다. 가까운 8명까지, 한 번에 하나씩
+  const avMgr = () => { const G = globalThis.__game; return G?.avatar?.makeDouble ? Promise.resolve(G.avatar) : Promise.resolve(G?.ensureAvatar?.()); };
+  let avBusy = false;
+  async function buildAv(e) {
+    if (avBusy || !e.avTok || e.avOk === e.avTok || [...peers.values()].filter(x => x.av).length >= 8 && !e.av) return;
+    avBusy = true; const t = e.avTok;
+    try {
+      const m = await avMgr(), p = m?.untok?.(t), d = p && await m.makeDouble(p);
+      if (!d) { e.avOk = t; return; }
+      if (!peers.has(e.id) || e.avTok !== t) { d.dispose(); return; }
+      e.av?.dispose(); e.av?.obj.removeFromParent(); e.av = d; e.avOk = t; e.root.add(d.obj);
+      e.person.traverse(o => { if (o.isMesh) o.visible = false; });   // 캡슐은 자리 잡기와 몸짓 기준으로만 남긴다
+    } catch { e.avOk = t; } finally { avBusy = false; }
+  }
   function onState(list) {
     const now = performance.now(), alive = new Set();
     for (const o of list || []) {
@@ -157,7 +171,9 @@ export function createOnline(g) {
       alive.add(o.id);
       const e = peers.get(o.id) || makePeer(o);
       let cx = 0, cz = 0, yb = 0, mode = 'w', car = '';
-      for (const t of o.look || []) { let m; if ((m = LOOK_C.exec(t))) { cx = +m[1] - 100; cz = +m[2] - 100; yb = +m[3]; } else if ((m = LOOK_M.exec(t))) { mode = m[1]; car = m[2]; } }
+      let vt = ''; for (const t of o.look || []) { let m; if ((m = LOOK_C.exec(t))) { cx = +m[1] - 100; cz = +m[2] - 100; yb = +m[3]; } else if ((m = LOOK_M.exec(t))) { mode = m[1]; car = m[2]; } else if (LOOK_V.test(t)) vt = t; }
+      if (vt !== e.avTok) e.avTok = vt;
+      if (vt && e.avOk !== vt) buildAv(e);
       const nm = String(o.name || '서울여행자').slice(0, 14);
       if (nm !== e.name) e.name = nm;
       if (mode === 'p' && e.mode !== 'p' && e.has && st.mode === 'drive' && Math.hypot(e.x - st.pos.x, e.z - st.pos.z) < 20) toast?.(`🧑‍🤝‍🧑 ${nm}님이 같이 탔어요`);
@@ -190,7 +206,8 @@ export function createOnline(g) {
     if (Math.abs(p.z - cz * CELL) > KEEP) cz = Math.round(p.z / CELL);
     const ry = p.y - yb * YB; if (ry > 950 || ry < -150) yb = clamp(Math.floor((p.y + 100) / YB), 0, 40);
     const m = ride ? 'p' : st.mode === 'drive' ? (isAircraft?.() ? 'a' : 'd') : st.mode === 'fly' ? 'f' : 'w';
-    return ['c' + (cx + 100) + 'x' + (cz + 100) + 'y' + yb, 'm' + m + (m === 'd' || m === 'a' ? String(st.car?.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) : '')];
+    const av = globalThis.__game?.avatar, vt = av?.status === 'ready' && av.tok?.() || '';   // 세 번째 토큰: 내 꾸민 외형
+    return ['c' + (cx + 100) + 'x' + (cz + 100) + 'y' + yb, 'm' + m + (m === 'd' || m === 'a' ? String(st.car?.id || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) : ''), ...(vt ? [vt] : [])];
   }
   function publish(dt, force) {
     if (state !== 'online') return;
@@ -350,6 +367,10 @@ export function createOnline(g) {
         else if (k === 7) { e.person.rotation.y = e.yaw + e.anim.t * 6; e.person.position.y = Math.abs(w) * .25; if (L.la) L.la.rotation.z = -2.4; if (L.ra) L.ra.rotation.z = 2.4; }
         else e.person.position.y = Math.max(0, Math.sin(e.anim.t * 9)) * .3;
       } else if (e.anim) { e.anim = null; if (e.legs.ra) e.legs.ra.rotation.z = 0; if (e.legs.la) e.legs.la.rotation.z = 0; }
+      if (e.av) {   // 아바타: 캡슐의 자리, 방향, 몸짓 높이를 따르고 걷기와 달리기 클립은 실제 속도로
+        const o = e.av.obj; o.visible = e.person.visible;
+        if (o.visible) { o.position.set(0, e.person.position.y, 0); o.rotation.set(0, e.person.rotation.y, 0); e.av.step(dt, e.mode === 'w' && sp > .15 ? Math.min(sp, 9) : 0, e.anim?.k === 0 && e.anim.t > 0 ? 'wave' : undefined); }
+      } else if (e.avTok && e.avOk !== e.avTok && e.dist < 120) buildAv(e);
       if (e.label) e.label.position.y = top;
       if (e.bub) { e.bub.position.y = top + .42; if ((e.bubT -= dt) <= 0) { dropSprite(e.bub); e.bub = null; } }
     }
@@ -458,7 +479,7 @@ export function createOnline(g) {
   return {
     join, leave, button, inviteUrl, say, openChat, emote, rideWith: id => rideWith(peers.get(id)), stopRide, startRace,
     update,
-    peers: () => [...peers.values()].map(e => ({ id: e.id, name: e.name, mode: e.mode, car: !!e.car, carId: e.carId, shown: e.root.visible, x: e.x, y: e.y, z: e.z, tx: e.tx, tz: e.tz, vx: e.vx, vz: e.vz })),
+    peers: () => [...peers.values()].map(e => ({ id: e.id, name: e.name, mode: e.mode, car: !!e.car, carId: e.carId, shown: e.root.visible, x: e.x, y: e.y, z: e.z, tx: e.tx, tz: e.tz, vx: e.vx, vz: e.vz, av: !!e.av, avTok: e.avTok })),
     status: () => ({ state, room: roomKey, count: state === 'online' ? peers.size + 1 : 0, endpoint: SERVER, id: myId, name: myName }),
     _onState: onState, _encode: () => ({ look: myLook(), cx, cz, yb }),
   };

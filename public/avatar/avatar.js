@@ -665,6 +665,26 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   const c3 = h => h ? h.slice(1).match(/../g).map(x => (parseInt(x, 16) >> 4).toString(16)).join('') : 'zzz';
   const encode = (p = prof) => !p || !order.length ? [] : ['a' + p.body + PARTS.map(s => Mx(0, order.indexOf(p[s])).toString(36).padStart(2, '0')).join('') + c3(p.colors?.top) + c3(p.colors?.hair), 'aw' + (p.face | 0).toString(36) + c3(p.colors?.bottom) + c3(p.colors?.skin) + c3(p.colors?.shoes)];
 
+  // 함께하기 외형 토큰: 서버가 look을 [a-z0-9]{2,16} 세 개까지만 받아서(자리 칸, 모드가 둘을 쓴다) 한 토큰 16자에 담는다.
+  // v + 몸(남녀 x 몸집) + 머리, 상의, 하의, 신발 (부위별 순번) + 피부, 머리색, 상의색, 하의색 (2자씩, RGB 10x10x12 단계, zz는 기본색) + 얼굴 + 안경 x 수염
+  const B36 = '0123456789abcdefghijklmnopqrstuvwxyz', GL = [null, 'square', 'round'];
+  const slotIds = s => order.filter(id => parts.get(id)?.slot === s);
+  const cq = h => { if (!/^#[0-9a-f]{6}$/i.test(h || '')) return 'zz'; const n = parseInt(h.slice(1), 16), v = ((Mr((n >> 16 & 255) / 255 * 9) * 10 + Mr((n >> 8 & 255) / 255 * 9)) * 12 + Mr((n & 255) / 255 * 11)); return B36[v / 36 | 0] + B36[v % 36]; };
+  const dq = t => { const v = B36.indexOf(t[0]) * 36 + B36.indexOf(t[1]); if (v >= 1200 || v < 0) return undefined; const b = v % 12, rg = v / 12 | 0, f = (x, k) => Mr(x / k * 255).toString(16).padStart(2, '0'); return '#' + f(rg / 10 | 0, 9) + f(rg % 10, 9) + f(b, 11); };
+  function tok(p = prof) {
+    if (!p || !order.length) return '';
+    const g = Mx(0, GL.indexOf(p.acc?.glasses?.[0] || null)), bd = Mn(4, Mx(0, p.bd | 0));
+    return 'v' + B36[(p.body === 'f' ? 5 : 0) + Mn(4, Mx(0, (p.bw | 0) + 2))] + PARTS.map(s => B36[Mn(35, Mx(0, slotIds(s).indexOf(p[s])))]).join('') + ['skin', 'hair', 'top', 'bottom'].map(k => cq(p.colors?.[k])).join('') + B36[Mn(35, Mx(0, p.face | 0))] + B36[g * 5 + bd];
+  }
+  function untok(t) {
+    if (!/^v[0-9a-z]{15}$/.test(t || '') || !order.length) return null;
+    const i = k => B36.indexOf(t[k]), bb = i(1), p = { body: bb >= 5 ? 'f' : 'm', bw: bb % 5 - 2, colors: {}, acc: {} };
+    PARTS.forEach((s, k) => { const L = slotIds(s); p[s] = L[i(2 + k)] ?? L[0]; });
+    ['skin', 'hair', 'top', 'bottom'].forEach((k, j) => { const c = dq(t.slice(6 + j * 2, 8 + j * 2)); if (c) p.colors[k] = c; });   // zz: 고르지 않은 색(기본색)
+    p.face = i(14); const gb = i(15), gl = GL[gb / 5 | 0]; p.bd = gb % 5; if (gl) p.acc.glasses = [gl, '#1d1d1d'];
+    return p;
+  }
+
   function ensureUI() {
     const tb = D.getElementById(AVC[18]), AU = AM.ui;
     if (tb && !D.getElementById(AVC[11])) {
@@ -885,11 +905,13 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   // 클립의 제 속도(디딘 발이 뒤로 밀리는 속도, 키 1.74/1.61 m 기준으로 잰 값): 남 걷기 1.34, 달리기 3.02, 여 걷기 .97, 달리기 2.23 m/s.
   // 재생 속도 = 실제 속도 / 제 속도라야 발이 미끄러지지 않는다. 너무 빠르거나 느리면 보폭을 바꾸는 게 맞으므로 범위를 둔다
   const clipRate = (ins, spd, run) => clipRateOf(ins?.p?.body, spd, run);
-  async function makeDouble(raw) {
+  // o.real: 거리 시민용. 플레이어 꾸미기의 큰 머리 비율(propRules)을 빼고 실제 사람 비율(머리, 팔 1배)로 둔다. 먼 거리 인스턴스 시민과 같은 비율
+  async function makeDouble(raw, o = {}) {
     await ensureReady();
     const p = normalize(raw ?? ldJ(SKEY) ?? prof), ins = await buildInst(p), fs = p.fs ?? 1, ns = p.ns ?? 1;
     if (ins.sp && (fs || ns)) for (const x of ins.pc) if (x.sl === AVC[32] && x.m.isSkinnedMesh && x.src.length === 1 && isSkin(x.src[0].name) && x.m.geometry.userData.bty !== undefined || x.g0) await sliceG(shapedGeoG(x.m, x.g0 || x.m.geometry, ins.sp, fs, ns));
     live.add(ins); await gap(); dressInst(ins, p); paintInst(ins, p);
+    if (o.real) for (const e of ins.sh) { e[1].set(1, 1, 1); e[0].scale.set(1, 1, 1); }
     playClip(ins, AVC[25], 1); ins.mx.update(0); for (const [b, v] of ins.sh) b.scale.copy(v);
     ins.w.traverse(o => { if (o.isMesh) o.castShadow = false; });
     const b = { t: 1 + Mrnd() * 2, p: -1, n: 0 };
@@ -932,7 +954,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     get parts() { return order.map(id => { const p = parts.get(id); return { id, body: p.body, slot: p.slot, label: lbl(p) }; }); },
     get clip() { return act?.cl || null; },
     setShadowCast(v) { shCast = !!v; for (const x of act?.pc || []) x.m.castShadow = shCast; },
-    ensureReady, apply, makeDouble, toggleWardrobe, wave: () => { waveT = 1.6; }, encode, update, set motion(v) { motion.force = v; }, critiqueMotion: () => motion.critique(act), critiqueFace: () => act?.fm?.userData.face?.gap() ?? null, blinkNow() { bl.p = -1; bl.t = 0; bl.n = 1; }, get fidgets() { return motion.fidgets; }, sit: () => motion.sit(),
+    ensureReady, apply, makeDouble, toggleWardrobe, wave: () => { waveT = 1.6; }, encode, tok, untok, update, set motion(v) { motion.force = v; }, critiqueMotion: () => motion.critique(act), critiqueFace: () => act?.fm?.userData.face?.gap() ?? null, blinkNow() { bl.p = -1; bl.t = 0; bl.n = 1; }, get fidgets() { return motion.fidgets; }, sit: () => motion.sit(),
     dispose() {
       closeW(true); dispInst(act); act = null;
       for (const l of hairC.values()) for (const it of l) it.geo.dispose(); hairC.clear();
