@@ -1049,6 +1049,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
 
   // [BLDG-B] regional graph helpers live outside the bundle (public/traffic-ext/regional.js, totalJS budget); loaded with the signals
   let RX = null, FX = null, fxP = null, EM = null, emP = null, wetK = 1, jamL = 0, jamK = 0, jamP = false, _jamSp = 0, _jamF = 0;
+  let beams, beamsP;
   const rxUrl = typeof document < 'u' ? new URL('traffic-ext/regional.js', document.baseURI).href : new URL(['..', '..', 'public', 'traffic-ext', 'regional.js'].join('/'), import.meta.url).href;
   // [BLDG-B] 어린이보호구역 30 km/h (도로교통법 제12조): 서울은 붉은 노면과 같은 근사 사각형(public/data/school-zones.json, 학교 면 + 18 m),
   // 반폭 8 m 미만 차도이고 간선 표본의 30% 넘게 들면 구역. 지방은 school-runs.js가 학교 앞 길(정문까지 260 m)에 e.szR을 단다. 모두 추정 경계
@@ -2566,6 +2567,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     }
     for (const im of meshList) im.instanceMatrix.needsUpdate = true;
     syncHi(px, pz);
+    if (uNight.value > .05 && !beamsP) beamsP = import(/* @vite-ignore */ rxUrl.replace('regional.js', 'headlamps.js')).then(m => { if (!disposed) beams = m.headlamps(THREE, root, lowSpec, uNight); }, () => {});
+    beams?.update(agents, px, pz);
     const wq = wheelQ.pop(); if (wq) { wq.hi[1] = wq.hiIM.material = wheelMat(glbVehMat, wq.hi[0], wq.name); warmHidden(wq.hiIM); }
   }
 
@@ -2645,7 +2648,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       };
     },
     dispose() {
-      disposed = true; ridingAgent = null; scene.remove(root); scene.onBeforeRender = sceneBR; siren(); breakables.dispose(); cyc?.dispose(); RW?.dispose(); LG?.dispose?.(); SR?.dispose(); NS?.dispose(); TB?.dispose(scene);
+      disposed = true; beams?.dispose(); ridingAgent = null; scene.remove(root); scene.onBeforeRender = sceneBR; siren(); breakables.dispose(); cyc?.dispose(); RW?.dispose(); LG?.dispose?.(); SR?.dispose(); NS?.dispose(); TB?.dispose(scene);
       const ms = [...meshList, poleMesh, lampMesh, signMesh];
       for (const o of [...ms, ...new Set([...ms.map(m => m.geometry), ...meshList.flatMap(m => [m.lo?.[0], m.hi?.[0], m.hi?.[1], m.hiIM, m.rIM, m.rIM?.geometry, m.rIM?.material]).filter(Boolean)]), poleR, busG, trafficMat, signalPoleMat, lampMat, glbLensMat, signMat, signTex]) o.dispose();
       displays.tex.dispose();
