@@ -40,7 +40,12 @@ export function createStreetlightPlacementScratch() {
 
 // 생성기 판: 후보 자리 16개마다 멈춘다(yield). 가로등 모듈이 여러 프레임에 나눠 돌린다. 결과는 한 번에 돌린 것과 같다
 export function placeStreetlights(o, scratch) { const g = placeStreetlightsSteps(o, scratch); let r; while (!(r = g.next()).done); return r.value; }
-export function* placeStreetlightsSteps({ roads, cx, cz, R, maxCount, heightAt, coverAt, isBlocked, requireSidewalk = false },
+// pavedAt(x, z) (optional): true on pavement in the chunk collider. [BLDG-B] Sidewalk ribbons (sidewalkRuns) exist only on c1/c2, so
+//   with requireSidewalk a c3 road never got a lamp, not even in the gap fill below that lists c3. A c3 road of 7 m or more with no
+//   ribbon data now takes a fill lamp where its foot stands on pavement (regional chunks have pavement along c3 roads; Seoul c3
+//   streets mostly have none, so Seoul keeps its lamps). gpu-a 1213-s: Ulsan Samsan-dong and Changwon Sangnam-dong streets were dark.
+export const C3_LIT_W = 7;
+export function* placeStreetlightsSteps({ roads, cx, cz, R, maxCount, heightAt, coverAt, isBlocked, requireSidewalk = false, pavedAt = null },
   { grid, buckets, segments, fixtures, lamps } = createStreetlightPlacementScratch()) {
   let work = 0;
   grid.clear();
@@ -130,9 +135,12 @@ export function* placeStreetlightsSteps({ roads, cx, cz, R, maxCount, heightAt, 
         const px = ax + tx * t, pz = az + tz * t;
         if ((px - cx) ** 2 + (pz - cz) ** 2 > R * R) continue;
         if (!(++work & 15)) yield;
-        if (c && needSw(c, w, sidewalkRuns) && !hasSidewalkAt(px, pz, sidewalkRuns ?? [])) continue;
+        // pv: a c3 road with no ribbon data checks the pavement at each lamp foot instead
+        const pv = c === 3 && !sidewalkRuns && pavedAt && w >= C3_LIT_W;
+        if (c && !pv && needSw(c, w, sidewalkRuns) && !hasSidewalkAt(px, pz, sidewalkRuns ?? [])) continue;
         for (const side of c === 3 ? [1] : [1, -1]) {
           const rx = tz * side, rz = -tx * side, x = px - rx * off, z = pz - rz * off;
+          if (pv && !pavedAt(x, z)) continue;
           if (near(x, z, sp, rx, rz, off) || !clear(x, z, tx, tz, 1) || coverAt(x, z) === 3 || fixtureBlocked(x, z, rx, rz, isBlocked)) continue;
           const lamp = fixtures[lampCount] ?? (fixtures[lampCount] = {});
           lamp.x = x; lamp.z = z; lamp.c = Mmax(1, Mmin(2, c)); lamp.tee = false; lamp.pool = lamp.dim = undefined; lamp.y = heightAt(x, z) + (c ? 0.42 : 0.12);

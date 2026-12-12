@@ -2270,7 +2270,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     if (RST && krN) { const g = globalThis.__game?.hour; rsPX = px; rsPZ = pz; RST.frame(dt, simTime, g ?? (rushH === rushH ? rushH : 12), rsCtx); }
     // [BLDG-A] V56 station and market lot traffic (traffic-ext/lot-gates.js): cars in and out of the lot gates; the movers on the kerb
     //   lane go into the obstacle grid (kind 1, three points along the body) so the traffic behind slows and waits
-    if (krN && !lgP) lgP = Promise.all([import(/* @vite-ignore */ rxUrl.replace('regional.js', 'lot-gates.js')), fetch(assetUrl('data/lot-gates.json')).then(r => (r.ok ? r.json() : null))]).then(([m, d]) => { if (d?.lots?.length) { LG = m.createLotGates(d); pkX = NaN; } }, () => {});
+    if (krN && !lgP) lgP = Promise.all([import(/* @vite-ignore */ rxUrl.replace('regional.js', 'lot-gates.js')), fetch(assetUrl('data/lot-gates.json')).then(r => (r.ok ? r.json() : null))]).then(([m, d]) => { if (d?.lots?.length) { LG = m.createLotGates(d, { THREE, scene: root, heightAt }); pkX = NaN; } }, () => {});
     if (LG && krN) {
       const g = globalThis.__game?.hour; lgPX = px; lgPZ = pz; LG.frame(dt, simTime, g ?? (rushH === rushH ? rushH : 12), lgCtx);
       for (const a of LG.onRoad()) { const y = a.pk?.motion[5] ?? py, fx = Msin(a.yaw), fz = Mcos(a.yaw); for (const t of [-1.6, 0, 1.6]) addOb(a.x + fx * t, y, a.z + fz * t, 1, 1, a); }
@@ -2497,7 +2497,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       };
     },
     dispose() {
-      disposed = true; ridingAgent = null; scene.remove(root); scene.onBeforeRender = sceneBR; siren(); breakables.dispose(); cyc?.dispose(); RW?.dispose(); SR?.dispose(); NS?.dispose(); TB?.dispose(scene);
+      disposed = true; ridingAgent = null; scene.remove(root); scene.onBeforeRender = sceneBR; siren(); breakables.dispose(); cyc?.dispose(); RW?.dispose(); LG?.dispose?.(); SR?.dispose(); NS?.dispose(); TB?.dispose(scene);
       const ms = [...meshList, poleMesh, lampMesh, signMesh];
       for (const o of [...ms, ...new Set([...ms.map(m => m.geometry), ...meshList.flatMap(m => [m.lo?.[0], m.hi?.[0], m.hi?.[1], m.hiIM, m.rIM, m.rIM?.geometry, m.rIM?.material]).filter(Boolean)]), poleR, busG, trafficMat, signalPoleMat, lampMat, glbLensMat, signMat, signTex]) o.dispose();
       glbVehMat?.dispose();

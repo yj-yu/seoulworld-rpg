@@ -25,6 +25,13 @@
 // along the kerb lane (ctx.kerbLane: the live regional graph's kerb lane through the forecourt front, traffic heading model +z with the
 // forecourt on its right), turns in at the upstream end, stops at its pump for FUEL_DWELL s, drives on out of the downstream end and
 // back onto the kerb lane. Visits by hour SHARE_FU; dwell does not scale with the hour, the gap does.
+//
+// [BLDG-A] V59 bay lines (gpu-a shots-1213-p 2: the lot floor is plain asphalt, so the parked cars looked set down at random): with
+// opts { THREE, scene, heightAt } the station and market lots near the player get generic white bay lines (bayLines: the two side lines
+// of every stall, shared with its neighbour, STALL_LEN long, and the aisle edge line along each run), LINE_W wide, LINE_UP over the
+// ground, in 1 m pieces; one merged mesh 'lot-bay-lines' (vertex colours, the same Lambert program as the road works mesh, no texture;
+// draw call +1 only near a lot),
+// rebuilt when the lots near the player change or the ground under them does (terrain loading).
 import { poseAt, foot, sat } from './rest-stops.js';
 import { SLOT, staticSlots } from './fuel-stations.js';
 
@@ -37,6 +44,8 @@ export const DWELL = [150, 420], GAP = [20, 90], SHARE_MIN = 0.03;
 export const SHARE_ST = [0.05, 0.03, 0.03, 0.03, 0.05, 0.15, 0.45, 0.9, 1, 0.7, 0.5, 0.5, 0.55, 0.5, 0.5, 0.5, 0.65, 0.9, 1, 0.9, 0.6, 0.4, 0.25, 0.1];
 export const SHARE_MK = [0.03, 0.03, 0.03, 0.03, 0.03, 0.05, 0.1, 0.25, 0.5, 0.8, 1, 1, 0.85, 0.7, 0.9, 1, 1, 0.8, 0.5, 0.3, 0.15, 0.05, 0.03, 0.03];
 // fuel stations (estimated): busiest 07 to 09 and 17 to 20, open but quiet at night; filling 50 to 130 s, gap 40 s to 2.5 min at share 1
+export const LINE_W = 0.1, LINE_UP = 0.05, LINE_COL = [0.83, 0.83, 0.79], STALL_LEN = 5;
+export const GAP_BACK = 30, GAP_MIN = 14, GAP_WAIT = 6, LANE_LAT = 2.2;
 export const FUEL_R = 180, FUEL_N = 3, FUEL_DWELL = [50, 130], FUEL_GAP = [40, 150], FUEL_LEAD = 12;
 export const SHARE_FU = [0.1, 0.06, 0.05, 0.05, 0.08, 0.2, 0.45, 0.8, 0.9, 0.7, 0.6, 0.6, 0.65, 0.6, 0.6, 0.65, 0.75, 0.9, 1, 0.8, 0.55, 0.35, 0.25, 0.15];
 const V_ROAD = 9, V_TURN = 4, V_LOT = 3.5, V_REV = 1.3, ACC = 2;
@@ -108,7 +117,15 @@ export function wayIn(L, st) {
 }
 // out: back out of the stall to the aisle 5 m deeper (nose towards the gate), drive to the gate and onto the lane downstream; sGate: way
 // metres where it reaches the lane
+// the join pose of a way out: the lane's first point, heading along the lane (to its first point 5 m or more on)
+export function joinOf(wOut) {
+  const [x, z] = wOut[0]; let k = 1; while (k < wOut.length - 1 && Mhypot(wOut[k][0] - x, wOut[k][1] - z) < 5) k++;
+  return [x, z, Math.atan2(wOut[k][0] - x, wOut[k][1] - z)];
+}
 export function wayOut(L, st) {
+  const w = wayOut0(L, st); w.join = joinOf(L.wOut); return w;
+}
+function wayOut0(L, st) {
   if (L.through) {
     const w = [piece([[...L.M(st.mx, st.mz), 0], [...L.M(st.mx, L.hl - 1.5), 0], ...L.wOut.map(([x, z]) => [x, z, 1])], false, 5)];
     let bd = Infinity; const [lx, lz] = L.wOut[0], P = w[0].P;
@@ -122,8 +139,29 @@ export function wayOut(L, st) {
   return w;
 }
 
-export function createLotGates(data) {
-  const lots = new Map(), stats = { lots: 0, placed: 0, arrivals: 0, parks: 0, departures: 0, gone: 0, waits: 0, held: 0, gateWaits: 0 };
+// bay line centre lines of a lot (not a fuel lot): [[x0, z0, x1, z1], ...]. Per aisle side, stalls in order along the aisle: a side
+// line between neighbours (at their midpoint when they are under 3.5 m apart, else 1.25 m past each), STALL_LEN long from the aisle edge
+// (AISLE_HALF from the aisle line, or the stall's own offset less half its length), and one aisle edge line along each run of stalls
+export function bayLines(L) {
+  if (L.through) return [];
+  const out = [], P = (d, o) => [L.g0[0] + L.w[0] * d + L.l[0] * o, L.g0[1] + L.w[1] * d + L.l[1] * o];
+  for (const sd of [-1, 1]) {
+    const S = L.stalls.filter(s => s.sd === sd).sort((a, b) => a.d - b.d); if (!S.length) continue;
+    const off = S.reduce((t, s) => t + ((s.x - L.g0[0]) * L.l[0] + (s.z - L.g0[1]) * L.l[1]) * sd, 0) / S.length, o0 = sd * (off - STALL_LEN / 2), o1 = sd * (off + STALL_LEN / 2);
+    const cuts = [], runs = []; let r0 = S[0].d - 1.25;
+    cuts.push(r0);
+    for (let i = 1; i < S.length; i++) {
+      if (S[i].d - S[i - 1].d < 3.5) cuts.push((S[i].d + S[i - 1].d) / 2);
+      else { cuts.push(S[i - 1].d + 1.25, S[i].d - 1.25); runs.push([r0, S[i - 1].d + 1.25]); r0 = S[i].d - 1.25; }
+    }
+    cuts.push(S[S.length - 1].d + 1.25); runs.push([r0, S[S.length - 1].d + 1.25]);
+    for (const d of cuts) out.push([...P(d, o0), ...P(d, o1)]);
+    for (const [a, b] of runs) out.push([...P(a, o0), ...P(b, o0)]);
+  }
+  return out;
+}
+export function createLotGates(data, opts = {}) {
+  const lots = new Map(), stats = { lots: 0, placed: 0, arrivals: 0, parks: 0, departures: 0, gone: 0, waits: 0, held: 0, gateWaits: 0, gateS: 0, heldS: 0, gateN: 0, gateMax: 0, lines: 0 };
   const rows = (data?.lots || []).map(r => lotOf(r, data.sites));
   let fuel = [];
   function addLot(lot, now, hour) {
@@ -154,6 +192,32 @@ export function createLotGates(data) {
     return true;
   }
   const busy = Lr => Lr.A.some(b => b.st === 'in' || b.st === 'out');
+  // bay line mesh of the lots kept now (key = their ids; gy = ground heights it was built on, at each lot's gate and aisle end)
+  const { THREE, scene, heightAt } = opts; let lineMesh = null, lineKey = '', lineMat = null, lineGY = [], lineT = 0;
+  const lineLots = () => [...lots.values()].map(Lr => Lr.lot).filter(L => !L.through);
+  const groundKey = () => lineLots().flatMap(L => [heightAt(L.g0[0], L.g0[1]), heightAt(L.cx, L.cz)]);
+  function buildLines() {
+    if (!THREE || !scene || !heightAt) return;
+    const LL = lineLots(), key = LL.map(L => L.id).join(',');
+    if (lineMesh) { scene.remove(lineMesh); lineMesh.geometry.dispose(); lineMesh = null; }
+    lineKey = key; lineGY = groundKey(); stats.lines = 0;
+    if (!LL.length) return;
+    const Pp = [], C = [];
+    for (const L of LL) for (const [x0, z0, x1, z1] of bayLines(L)) {
+      const len = Mhypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(len)), ux = (x1 - x0) / len, uz = (z1 - z0) / len, hx = -uz * LINE_W / 2, hz = ux * LINE_W / 2;
+      for (let k = 0; k < n; k++) {
+        const ax = x0 + (x1 - x0) * k / n, az = z0 + (z1 - z0) * k / n, bx = x0 + (x1 - x0) * (k + 1) / n, bz = z0 + (z1 - z0) * (k + 1) / n;
+        const v = [[ax - hx, az - hz], [ax + hx, az + hz], [bx + hx, bz + hz], [bx - hx, bz - hz]].map(([x, z]) => [x, heightAt(x, z) + LINE_UP, z]);
+        for (const i of [0, 2, 1, 0, 3, 2]) { Pp.push(...v[i]); C.push(...LINE_COL); }
+      }
+      stats.lines++;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+    lineMat ||= new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    lineMesh = Object.assign(new THREE.Mesh(g, lineMat), { name: 'lot-bay-lines' });
+    scene.add(lineMesh);
+  }
   // want(px, pz, now, hour): actors of lots within NEAR_R of the player, in a fixed order (index.js binds them to parked slots)
   function want(px, pz, now, hour) {
     const out = [];
@@ -171,6 +235,7 @@ export function createLotGates(data) {
     }
     for (const Lr of lots.values()) for (const a of Lr.A) a.im = null;
     stats.lots = lots.size;
+    if (lineLots().map(L => L.id).join(',') !== lineKey) buildLines();
     return out;
   }
   // a traffic car's footprint (ctx.cars: [{ x, z, yaw, len, wid }])
@@ -181,13 +246,20 @@ export function createLotGates(data) {
     const F = []; for (let t = a.s + 1; t <= Mmin(a.L, a.s + d); t += 1.5) F.push(foot(poseAt(a.way, t), a.j));
     return C.some(c => { const Q = carFoot(c); return F.some(P => sat(P, Q, -0.4)); });
   }
-  // the lane where a departure joins is clear: no traffic car within 35 m of the join point (behind it or on it), none within 10 m ahead
+  // the lane where a departure joins is clear: no traffic car in that lane (within LANE_LAT of the lane line through the join pose
+  // way.join, heading the same way) from GAP_BACK m behind the join point to 8 m ahead of it. [BLDG-A] V59 (gpu-a shots-1213-p 2: gateWaits 577, held 812 frames in
+  // 6 min at Dongdaegu): V56 also counted cars in the other lanes and in the opposite direction (lat < 5 m, any heading) over 35 m,
+  // so a car at the gate of a busy road waited for a gap in every lane at once; the gap behind now shrinks after GAP_WAIT s of waiting
+  // (a driver edging out into a shorter gap) to GAP_MIN m
   function laneClear(a, ctx) {
-    const p = poseAt(a.way, Mmin(a.L, a.way.sGate + 4)), C = ctx.cars?.(p[0], p[1], 40) || [];
-    return !C.some(c => { const dx = c.x - p[0], dz = c.z - p[1], al = dx * Msin(p[2]) + dz * Mcos(p[2]), lat = Math.abs(dx * Mcos(p[2]) - dz * Msin(p[2])); return lat < 5 && al > -35 && al < 10; });
+    const p = a.way.join, C = ctx.cars?.(p[0], p[1], GAP_BACK + 5) || [], hx = Msin(p[2]), hz = Mcos(p[2]);
+    const back = a.gw > GAP_WAIT ? Mmax(GAP_MIN, GAP_BACK - (a.gw - GAP_WAIT) * 2) : GAP_BACK;
+    return !C.some(c => { const dx = c.x - p[0], dz = c.z - p[1], al = dx * hx + dz * hz, lat = Math.abs(dx * hz - dz * hx); return lat < LANE_LAT && Msin(c.yaw) * hx + Mcos(c.yaw) * hz > 0.5 && al > -back && al < 8; });
   }
   // ctx: { unseen(x, z), dist(x, z), pose(a), cars?(x, z, r) }
   function frame(dt, now, hour, ctx) {
+    // the ground under the lines changed (terrain tiles arrived): build them again, checked every 2 s
+    if (lineMesh && heightAt && now - lineT > 2) { lineT = now; const gy = groundKey(); if (gy.some((y, i) => Math.abs(y - lineGY[i]) > 0.05)) buildLines(); }
     for (const Lr of lots.values()) {
       const lot = Lr.lot, sh = Mmax(SHARE_MIN, shareAt(lot.kind, hour)), f = lot.through;
       // a fuel lot traces its kerb lanes once the roads are there (every 5 s until it has them)
@@ -205,7 +277,7 @@ export function createLotGates(data) {
         } else if (a.st === 'parked') {
           if (now < a.until || !a.im) continue;
           if (busy(Lr) || f && !lot.wOut) { a.until = now + 2; stats.waits++; continue; }
-          a.way = wayOut(lot, a.stall); a.L = wayLen(a.way); a.s = 0; a.v = 0; a.st = 'out'; stats.departures++;
+          a.way = wayOut(lot, a.stall); a.L = wayLen(a.way); a.s = 0; a.v = 0; a.gw = 0; a.st = 'out'; stats.departures++;
         }
         if (a.st !== 'in' && a.st !== 'out') continue;
         const p = poseAt(a.way, a.s), k = p[4], w = a.way[k];
@@ -214,8 +286,10 @@ export function createLotGates(data) {
         const turnIn = a.st === 'in' ? a.way.sLane - a.s : Infinity, vmax = w.rev ? V_REV : p[3] > 0.5 && turnIn > 0 ? Mmin(V_ROAD, V_TURN + Mmax(0, turnIn - 5) * 0.35) : a.st === 'out' && p[3] > 0.5 ? V_ROAD : V_LOT;
         let vt = a.st === 'in' || k < a.way.length - 1 ? Mmin(vmax, Msqrt(2 * ACC * Mmax(0, rest)) + 0.3) : vmax;
         // a departure waits at the gate for a gap in the traffic; on the lane a mover holds behind traffic
-        if (a.st === 'out' && a.s < a.way.sGate - 2 && a.s + 6 + a.v * a.v / (2 * ACC) >= a.way.sGate - 2 && !laneClear(a, ctx)) { vt = Mmin(vt, Mmax(0, (a.way.sGate - 4 - a.s) * 0.8)); stats.gateWaits++; }
-        if (p[3] > 0.2 && !w.rev && trafficAhead(a, 2 + a.v * a.v / (2 * ACC) + a.v * 0.5, ctx)) { vt = 0; stats.held++; }
+        // gateWaits and held count frames (as V56); gateS, heldS the seconds and gateN the departures that had to stop at the gate
+        if (a.st === 'out' && a.s < a.way.sGate - 2 && a.s + 6 + a.v * a.v / (2 * ACC) >= a.way.sGate - 2 && !laneClear(a, ctx)) { vt = Mmin(vt, Mmax(0, (a.way.sGate - 4 - a.s) * 0.8)); stats.gateWaits++; stats.gateS += dt; if (!a.gw) stats.gateN++; a.gw = (a.gw || 0) + dt; }
+        else if (a.st === 'out' && a.gw && a.s >= a.way.sGate - 2) { stats.gateMax = Mmax(stats.gateMax, a.gw); a.gw = 0; }
+        if (p[3] > 0.2 && !w.rev && trafficAhead(a, 2 + a.v * a.v / (2 * ACC) + a.v * 0.5, ctx)) { vt = 0; stats.held++; stats.heldS += dt; }
         a.v = vt < a.v ? Mmax(vt, a.v - ACC * 2.5 * dt) : Mmin(vt, a.v + ACC * dt);
         a.s = Mmin(a.L, a.s + a.v * dt);
         const q = poseAt(a.way, a.s); a.x = q[0]; a.z = q[1]; a.yaw = q[2]; a.n = q[3]; a.foot = foot(q, a.j);
@@ -231,5 +305,6 @@ export function createLotGates(data) {
   function* onRoad() { for (const Lr of lots.values()) for (const a of Lr.A) if ((a.st === 'in' || a.st === 'out') && a.show && a.n > 0.2) yield a; }
   // setFuel(list): the forecourts fuel-stations.js draws now (api.drawn(), both station sets), before want()
   const setFuel = list => { fuel = list || []; };
-  return { want, frame, onRoad, setFuel, stats, rows, get lots() { return lots; } };
+  const dispose = () => { if (lineMesh) { scene.remove(lineMesh); lineMesh.geometry.dispose(); lineMesh = null; } lineMat?.dispose(); };
+  return { want, frame, onRoad, setFuel, dispose, stats, rows, get lots() { return lots; }, get lineMesh() { return lineMesh; } };
 }

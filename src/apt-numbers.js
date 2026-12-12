@@ -22,10 +22,12 @@ export function* placeNumbersSteps({ coll: own, bAt, H: heightAt, kr }) {
     const ux = u[2] / L, uz = u[3] / L, pa = E.map(e => e[0] * ux + e[1] * uz), pw = E.map(e => e[1] * ux - e[0] * uz), lo = Mmin(...pa), hi = Mmax(...pa), W = Mmax(...pw) - Mmin(...pw);
     if (hi - lo < 2 * W || W < 8 || W > 25) continue;
     const num = 101 + (hash(b.x0, b.z0) * 20 | 0), y = b.top - 4.8;
+    // [gpu-a shots-1213-s 창원 5] 30 m 미만(지방 5~9층 판상)은 글자 높이 = 동 높이 × 0.085(1.1 ~ 2.6 m), 칸 간격도 같은 배율. 30 m 이상(서울)은 그대로 2.6 m
+    const sc = bh < 30 ? Mmax(1.1, Mmin(2.6, bh * 0.085)) / 2.6 : 1;
     for (const [x0, z0, dx, dz, l] of E) {
       const mx = x0 + dx / 2, mz = z0 + dz / 2, sg = s < 0 ? -1 : 1, nx = dz / l * sg, nz = -dx / l * sg;
       if (l < 10 || Mabs(dx * ux + dz * uz) > 0.35 * l || bAt(mx + nx * 3, mz + nz * 3).some(o => o !== b && o.top > y && pip(mx + nx * 3, mz + nz * 3, o.pts))) continue;
-      [...String(num), 10].forEach((g, k, D) => { const o = (k - D.length / 2 + 0.5) * 1.7; out.push({ x: mx + nx * 0.08 + nz * o, y, z: mz + nz * 0.08 - nx * o, yaw: Matan2(nx, nz), g: +g, ...bh < 30 && { r: 300 } }); });
+      [...String(num), 10].forEach((g, k, D) => { const o = (k - D.length / 2 + 0.5) * 1.7 * sc; out.push({ x: mx + nx * 0.08 + nz * o, y, z: mz + nz * 0.08 - nx * o, yaw: Matan2(nx, nz), g: +g, ...bh < 30 && { r: 300, sc } }); });
     }
   }
   return out;
@@ -41,11 +43,11 @@ export function createAptNumbers(o) {
   const p = geo.attributes.position;
   geo.morphAttributes.position = [...Array(G)].map((_, k) => new THREE.BufferAttribute(p.array.map((v, i) => (i / 12 | 0) === k ? v : 0), 3));
   p.array.fill(0); geo.morphTargetsRelative = true;
-  const m = new THREE.Matrix4(), mo = { morphTargetInfluences: Array(G).fill(0) };
+  const m = new THREE.Matrix4(), ms = new THREE.Matrix4(), mo = { morphTargetInfluences: Array(G).fill(0) };
   return createStreetProps({
     ...o, geometry: geo, material: new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(cv), /* 흰 글자라 색공간 무관 */ alphaTest: 0.5, color: 0x33415c }),
     maxCount: 800, radius: [700, 350], move: 120, target: 'coll', morph: 1, mo, // 공용부가 count=maxCount일 때 mo(11개)로 morph 텍스처 미리 할당(기본 write 대신 아래 write)
     compute: ctx => placeNumbersSteps({ ...ctx, kr: !!o.manifest?.chunks && !o.manifest.chunks[ctx.tx + ',' + ctx.tz] }),
-    write: (q, i, mesh) => { mesh.setMatrixAt(i, m.makeRotationY(q.yaw).setPosition(q.x, q.y, q.z)); mo.morphTargetInfluences.fill(0)[q.g] = 1; mesh.setMorphAt(i, mo); },
+    write: (q, i, mesh) => { m.makeRotationY(q.yaw); if (q.sc) m.multiply(ms.makeScale(q.sc, q.sc, 1)); mesh.setMatrixAt(i, m.setPosition(q.x, q.y, q.z)); mo.morphTargetInfluences.fill(0)[q.g] = 1; mesh.setMorphAt(i, mo); },
   });
 }
