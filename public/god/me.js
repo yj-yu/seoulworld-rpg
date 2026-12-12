@@ -142,7 +142,7 @@ export function multiHtml(est) {
     + `<div style="font-size:11px;opacity:.55;margin-top:6px"><span>성격과 흥미의 상관은 0.2~0.5 정도라 흥미 유형은 약한 추정입니다. 진로 결정에는 실제 흥미 검사를 쓰세요.</span></div>`;
 }
 
-// ---- 폰 심리검사 앱 (playlog.js가 G.phoneApps에 등록, 그리기는 여기서) ----
+// ---- 폰 심리검사 앱 (phone.js에서 앱을 열 때 불러온다) ----
 let cache = null;
 const refreshCache = ui => stats().then(r => { cache = r; cache.t = Date.now(); ui?.refresh?.(); });
 const TN = ['개방성', '성실성', '외향성', '친화성', '정서 민감성'], TE = ['🔭', '📋', '🎤', '🤝', '🌧️'];

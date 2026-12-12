@@ -23,10 +23,6 @@ export function start() {
   addEventListener('koop:act', e => { const f = e.detail?.fx; if (f === 'talk' || f === 'jeong') inc('social'); else if (f === 'gift') inc('help'); });
   addEventListener('koop:log', e => { const k = e.detail?.k; if (k === 'aggro' || k === 'jack') inc('aggro'); else if (k === 'help' || k === 'done') inc(k); });
   addEventListener('pagehide', sv);
-  // 폰 심리검사 앱: 남은 문항을 몰아서 답하고 결과를 본다 (그리기는 me.js phoneRender)
-  const G = window.__game; let me = null;
-  const app = { id: 'psy', e: '🧠', l: '심리검사', c: '#7c5cff', render: ui => me ? me.phoneRender(ui) : (import(new URL('god/me.js', D.baseURI).href).then(m => { me = m; ui.refresh(); }), ui.note('불러오는 중')) };
-  if (G && !(G.phoneApps || []).some(a => a.id === 'psy')) { (G.phoneApps ||= []).push(app); if (D.querySelector('.ph-hb')) G.phone?.().then(p => p.addApp?.(app), () => {}); }
 }
 
 /** b5.js featZ가 읽는 요약 */

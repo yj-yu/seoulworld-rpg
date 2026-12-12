@@ -7,6 +7,8 @@ const src = fs.readFileSync('public/phone/phone.js', 'utf8');
 const used = new Set([...src.matchAll(/\bT\.(\w+)/g)].map(m => m[1]).concat([...src.matchAll(/\bf\('(\w+)'/g)].map(m => m[1])));
 for (const k of used) assert.ok(k in J.t, `phone.json t.${k} missing`);
 const appIds = J.apps.map(a => a[0]);
+assert.equal(appIds.find(id => !J.dock.includes(id)), 'psy', 'personality test available before delayed playlog starts');
+assert.equal(appIds.filter(id => id === 'psy').length, 1);
 const block = src.slice(src.indexOf('const APPS = {'), src.indexOf('function render()'));
 const defined = [...block.matchAll(/^ {4}(\w+): \[/gm)].map(m => m[1]);
 assert.deepEqual([...appIds].sort(), [...defined].sort(), 'phone.json apps and APPS must match');

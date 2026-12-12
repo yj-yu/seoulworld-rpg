@@ -397,7 +397,16 @@ export async function createPhone({ G, THREE, assetUrl = U, toast, safeTeleport,
       + card(T.sun, arr('🌅 ' + T.sunrise, dl.sunrise[0].slice(11)) + arr('🌇 ' + T.sunset, dl.sunset[0].slice(11))) + note(T.fcSrc);
   };
 
+  let psyche, loadingPsy, failedPsy;
   const APPS = {
+    // 휴대폰을 열면 바로 보인다. 플레이 기록 타이머와 게임 시작 순서에 의존하지 않는다.
+    psy: [() => {
+      if (psyche) return psyche.phoneRender(ui);
+      if (failedPsy) return btn('↻ ' + J.apps.find(a => a[0] === 'psy')[2], () => { failedPsy = false; refresh(); });
+      loadingPsy ||= import(U('god/me.js')).then(m => { psyche = m; }, () => { failedPsy = true; })
+        .finally(() => { loadingPsy = null; if (cur === 'psy') refresh(); });
+      return note(T.loading);
+    }],
     map: [() => (nav ? card('🧭 ' + esc(nav.name), m(f('navLeft', { d: dist(dd(nav)), r: dir(nav) })) + btn(T.navEnd, () => { setNav(null); refresh(); }, 'k')) : '')
       + search(T.mapPh) + btn(T.bigMap, shut(() => G.map.toggleBig(st)), 'k') + btn(sv.voice ? T.voiceOn : T.voiceOff, () => { sv.voice = +!sv.voice; save(); speak(T.voiceTest); refresh(); }, 'k'),
     () => placeRows(p => { close(); setNav(p); })],
