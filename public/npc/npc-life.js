@@ -8,7 +8,7 @@
 // 문구와 수치: public/data/npc/life.json
 import { SECONDS_PER_HOUR } from './daily-life.js';
 const { atan2, hypot, PI, round, max, min, sin, cos, random } = Math;
-const D = globalThis.document, MV = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const D = globalThis.document, MV = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space'];
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 // 영어 화면: 틀 글을 먼저 사전으로 바꾼 뒤 채운다 (채운 글은 사전 키와 맞지 않는다. 앞의 💭가 자리 값에 섞이던 문제)
 const L = s => globalThis.__i18n?.tr?.(s) ?? s;
@@ -60,7 +60,7 @@ export async function create({ g, ui, coll, toast, find, active }) {
   const bs = D.createElement('style'); bs.textContent = 'body.mb-touch #npc-life-btn{left:8px!important;bottom:calc(env(safe-area-inset-bottom,0px) + 244px)!important}body.mb-touch.mb-land #npc-life-btn{bottom:calc(env(safe-area-inset-bottom,0px) + 194px)!important}body.photo-mode #npc-life-btn{display:none}body:has(#toast[style*="opacity: 1"]) #npc-life,body.mb-touch:has(#hud.xp) #npc-life,body.mb-touch:has(:is(#god-vg,#god-q,#god-wake,#god-me-peek,#city-quiz,#koop-me)) #npc-life{visibility:hidden}'; D.head.append(bs);
   let on = false, last = null, hT = 0, tT = 0, tk = '', pick = 0;
   const U = p => new URL(p, D.baseURI).href;
-  const NAV = await import(U('nav/nav.js')), W = NAV.walker(g);
+  const NAV = await import(U('nav/nav.js')), W = NAV.walker(g, { pace: true });
   let waitS = 0, WL = null, wlP = null, task = null, decT = 0, wallet = null, stn = null;
   const go = v => {
     on = v; btn.textContent = A.btn[+on];
@@ -73,11 +73,17 @@ export async function create({ g, ui, coll, toast, find, active }) {
     import(U('npc/psyche.js')).then(m => m.load(D.baseURI)).then(P => P.state(n)?.p?.b5).catch(() => null),
     Promise.resolve(g.ensureQuests?.()).then(q => { wallet = q; }, () => {}),
   ]).then(([m, cj, b5]) => m.createWill({ g, n, active: () => active().filter(a => canTalk(a, st.pos, null, coll)), secondsPerHour: SECONDS_PER_HOUR, b5: b5 || void 0, ci: cj && { menu: cj.menu || {}, meal: cj.meal || {}, open: cj.open || {}, openDay: cj.openDay || null, re: cj.shop.map(([k, re, icon]) => [k, re && new RegExp(re, 'i'), icon]) } })).then(w => (WL = w));
-  btn.onclick = () => { go(!on); toast?.(on ? fill(A.on, { 0: last?.n.displayName || '' }) : A.off); };
+  btn.onclick = () => {
+    if (!on) g.mobile?.clearVirtualInputs?.();
+    go(!on && !MV.some(k => keys.has(k)));
+    toast?.(on ? fill(A.on, { 0: last?.n.displayName || '' }) : A.off);
+  };
   // 사용자가 직접 움직이면 자동 생활을 끈다 (가상 W와 구분: isTrusted 키 입력만)
   const kd = e => { if (on && e.isTrusted && MV.includes(e.code)) { go(false); toast?.(A.off); } };
   // 폰: 조이스틱은 키 입력을 만들지 않으므로 왼쪽 조이스틱을 잡는 순간 끈다
-  const pd = e => { if (on && e.target?.closest?.('#mb-stickzone,#mb-stick')) { go(false); toast?.(A.off); } };
+  const pd = e => { if (on && e.target?.closest?.('#mb-stickzone,#mb-stick,#mb-btn-boost,#mb-btn-jump')) { go(false); toast?.(A.off); } };
+  const blur = () => { if (on) go(false); };
+  addEventListener('blur', blur);
   addEventListener('keydown', kd, true); addEventListener('pointerdown', pd, true);
   go(false);
 
@@ -225,7 +231,7 @@ export async function create({ g, ui, coll, toast, find, active }) {
   function done(me) { if (task !== me) return; me.chat?.release(); st.lifeChat = false; me.fin?.(); WL.cur = null; task = null; decT = 0; }
 
   return {
-    owns: act => on && /lunch_local|cafe_break|errand_shop|social_chat/.test(act),
+    owns: act => on && /lunch_local|cafe_break|errand_shop|social_chat|exercise_run/.test(act),
     step(dt, c) {
       if (task && last?.sleeping !== c.sleeping && task.ph !== 'do') {
         W.stop(); task = null; WL.cur = null; decT = 0;
@@ -242,9 +248,10 @@ export async function create({ g, ui, coll, toast, find, active }) {
       if (task?.chat && (st.mode !== 'walk' || !task.chat.present(active()))) {
         abandon(task); th.style.opacity = 0; hT = 0;
       }
-      if (!on || st.mode !== 'walk') { if (W.on) { W.stop(); task = null; WL.cur = null; decT = 0; } return; }
+      if (!on || st.mode !== 'walk' || st.seat || g.traffic?.riding) { if (W.on) { W.stop(); task = null; WL.cur = null; decT = 0; } return; }
       if (!WL) { void ensureWill(n); return; }
       W.step(dt);
+      W.run(WL.pace(dt, c, task, W.job, active()));
       { const ws = W.waiting ? 1 : W.yielding ? 2 : 0; if (ws !== waitS) { waitS = ws; if (ws === 1) say(L(W2.sig)); else if (ws === 2 && W2.car) say(L(W2.car)); } } // 보행 신호, 다가오는 차 기다리기
       const me = task;
       if (me) {
@@ -267,6 +274,6 @@ export async function create({ g, ui, coll, toast, find, active }) {
         WL.cur = q; W.stop(); void start(q, c);
       }
     },
-    end() { go(false); removeEventListener('keydown', kd, true); removeEventListener('pointerdown', pd, true); box.remove(); btn.remove(); bs.remove(); D.getElementById('hud-th')?.remove(); },
+    end() { go(false); removeEventListener('blur', blur); removeEventListener('keydown', kd, true); removeEventListener('pointerdown', pd, true); box.remove(); btn.remove(); bs.remove(); D.getElementById('hud-th')?.remove(); },
   };
 }

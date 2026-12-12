@@ -444,16 +444,36 @@ function carComing(G, x, z, ux, uz, W) {
  */
 export function walker(G, wo = {}) {
   const st = G.st, keys = G.keys;
-  let job = null, w = false;
-  const press = v => { if (v && !w) { keys.add('KeyW'); w = true; } else if (!v && w) { keys.delete('KeyW'); w = false; } };
+  let job = null, w = false, running = false;
+  // 자동생활만 속도를 선택한다. 모바일의 ShiftLeft와 이미 누르고 있던 실제 키는 건드리지 않는다.
+  const run = v => {
+    if (v && w && job?.canRun) {
+      if (!keys.has('ShiftRight')) { keys.add('ShiftRight'); running = true; }
+    } else if (running) { keys.delete('ShiftRight'); running = false; }
+  };
+  const press = v => {
+    if (v) {
+      if (!keys.has('KeyW')) { keys.add('KeyW'); w = true; }
+    } else {
+      run(false);
+      if (w) { keys.delete('KeyW'); w = false; }
+    }
+  };
   const end = res => { const j = job; job = null; press(false); j?.done(res); };
   async function replan(j) {
-    j.busy = true;
+    j.busy = true; j.canRun = false;
+    press(false);
     const p = st.pos, r = await plan(G, p.x, p.z, j.x, j.z, { grid: j.grid, goalR: j.goalR, budget: wo.budget });
     if (job !== j) return;
     j.grid = r.grid; j.pts = r.pts.length > 1 ? r.pts : [r.pts[0], r.end || [j.x, j.z]]; j.i = 1; j.part = r.part; j.end = r.part ? j.pts[j.pts.length - 1] : r.end; j.busy = false; j.lp = [p.x, p.z]; j.st = 0; j.wi = -1; // 끝까지 못 가는 길이면 갈 수 있는 마지막 점이 끝
+    // 미리 각 꺾임점에서 끝까지의 길이를 합산한다. 직선 단축과 재탐색 뒤에도 남은 길은 O(1).
+    if (wo.pace) {
+      const a = j.pts, tail = j.tail = new Float32Array(a.length);
+      for (let i = a.length - 2; i > 0; i--) tail[i] = tail[i + 1] + hypot(a[i][0] - a[i + 1][0], a[i][1] - a[i + 1][1]);
+    }
   }
   return {
+    run, get running() { return running; },
     get on() { return !!job; }, get job() { return job; }, get waiting() { return job?.wait === 1; }, get yielding() { return job?.wait === 2; },
     go(x, z, o = {}) {
       if (job) end('stopped');
@@ -462,6 +482,7 @@ export function walker(G, wo = {}) {
     stop() { if (job) end('stopped'); },
     step(dt) {
       const j = job; if (!j) return;
+      j.canRun = false;
       if (st.mode !== 'walk') return end('stopped');
       const p = st.pos, dGoal = hypot(j.x - p.x, j.z - p.z);
       if (dGoal <= j.r) return end('arrived');
@@ -479,6 +500,16 @@ export function walker(G, wo = {}) {
       //   신호는 교통 모듈의 그 교차로 신호(시민 보행자와 같은 규칙, traffic.pedGo). 이미 건너는 중이면 깜빡여도 마저 건넌다. 신호 없는 곳은 그냥 건넌다
       if (j.grid) {
         const g = j.grid, here = cellOf(g, p.x, p.z), fx = -Math.sin(st.camYaw), fz = -Math.cos(st.camYaw), ahead = cellOf(g, p.x + fx * 1.4, p.z + fz * 1.4), onR = k => k === 1 || k === 3, car = id => g.kind[id] === 3 || g.kind[id] === 1 && cellCost(g, id) > 2; // 골목(값 1.35)은 신호를 보지 않는다
+        if (j.tail && j.end && !j.part && abs(dy) < .42 && !j.stuck) {
+          const leg = hypot(wx - p.x, wz - p.z);
+          // 건물 안을 찍은 경우 실제 도달 가능한 끝점, 그 외에는 진입 반경까지.
+          j.remaining = leg + j.tail[j.i] - max(1.4, j.r - hypot(j.end[0] - j.x, j.end[1] - j.z));
+          j.canRun = leg > 3.5 && dGoal > j.r + 4;
+          for (let d = 0; d <= 4 && j.canRun; d++) {
+            const id = cellOf(g, p.x + fx * d, p.z + fz * d);
+            if (id < 0 || car(id)) j.canRun = false;
+          }
+        }
         if (here >= 0 && ahead >= 0 && !onR(g.kind[here]) && onR(g.kind[ahead])) {
           const dx = wx - p.x, dz = wz - p.z, L = hypot(dx, dz) || 1, mx = p.x + dx / L * min(L, 10), mz = p.z + dz / L * min(L, 10);
           const tr = G.traffic, go = !car(ahead) || typeof tr?.pedGo !== 'function' || tr.pedGo(mx, mz, dx / L, dz / L);
@@ -489,6 +520,7 @@ export function walker(G, wo = {}) {
         } else if (onR(g.kind[here] ?? 0)) j.wt = j.wc = 0;
         j.wait = 0;
       }
+      if (!j.canRun) run(false);
       press(abs(dy) < 1.3); // 뒤로 돌 때는 멈춰서 돈다
       if ((j.st += dt) > 1.2) {
         const mv = j.lp ? hypot(p.x - j.lp[0], p.z - j.lp[1]) : 9; j.lp = [p.x, p.z]; j.st = 0;

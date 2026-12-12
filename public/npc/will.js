@@ -36,6 +36,43 @@ export function goalKey(q) {
   return q.t ? 'place:' + pointKey(q.t.x, q.t.z) + ':' + (q.do?.fx || (q.do?.stroll ? 'stroll' : 'stay')) : q.k;
 }
 
+// 자동생활만 쓰는 보행 페이스. 체력은 장기 욕구(ene)와 짧은 달리기 뒤 회복하는 여력으로 나눈다.
+// 남은 시간은 게임 시각을 실제 초로 바꿔 경로 길이와 비교한다. 안전과 탈진은 최소 유지 시간보다 우선한다.
+export function createPace(g, secondsPerHour) {
+  let running = false, held = 0, effort = 0;
+  const change = next => { if (running !== next) { running = next; held = 0; } return running; };
+  function crowded(actors, c, fx, fz) {
+    const p = g.st.pos;
+    for (const a of actors) {
+      if (a.ab || a.npc === c.n || Math.abs((a.y ?? p.y) - p.y) > 2) continue;
+      const dx = a.x - p.x, dz = a.z - p.z, ahead = dx * fx + dz * fz;
+      if (ahead >= 0 && ahead < 5 && Math.abs(dx * fz - dz * fx) < 1.35) return true;
+    }
+    return false;
+  }
+  return (dt, c, task, route, actors) => {
+    const st = g.st, energy = g.life?.state?.n?.ene ?? 65, weather = g.weather?.mode;
+    const wet = c.rain || weather === 'rain', harsh = wet || weather === 'wind' || weather === 'haze';
+    held += dt;
+    effort = max(0, effort + dt * (running ? (harsh ? 1.45 : 1) : -.65));
+    const act = c.b[2], exercise = act === 'exercise_run' && !!task?.q.plan;
+    const rush = task?.ph === 'go' && task.q.plan && OBLIG.test(act);
+    if (!(exercise || rush) || c.sleeping || !route?.canRun || route.remaining < 5 ||
+        st.bike || st.onGround === false || weather === 'snow' || exercise && wet || energy < 25 ||
+        effort >= 6 + energy * .18) return change(false);
+    // 1초 앞의 보행 통로를 살핀다. 뒤쪽 사람이나 다른 층의 사람 때문에 속도를 바꾸지 않는다.
+    const fx = -Math.sin(st.camYaw), fz = -Math.cos(st.camYaw);
+    const crowd = g.npc?.crowd;
+    if (crowded(actors, c, fx, fz) || crowd && crowded(crowd, c, fx, fz)) return change(false);
+    const walk = route.remaining / (1.4 * (st.walkMul || 1));
+    const slack = (c.b[1] - c.h) * secondsPerHour - walk;
+    const limit = harsh ? -8 : 4;
+    if (running) return change(held < 3 || (energy >= (harsh ? 40 : 30) && (exercise || slack < limit + 14)));
+    return change(held >= 1.5 && route.remaining >= 17 && effort < 3 + energy * .09 &&
+      energy >= (harsh ? 55 : 40) && (exercise || slack < limit));
+  };
+}
+
 export async function createWill({ g, n, ci, b5 = [0, 0, 0, 0, 0], active = () => [], secondsPerHour = 3600 }) {
   const [O, C, E, , N] = b5, uuid = n.uuid, seen = new Map(); // 오늘 들른 가게 (x,z 키 -> 게임 시각)
   let cur = null, lastH = -1;
@@ -173,7 +210,7 @@ export async function createWill({ g, n, ci, b5 = [0, 0, 0, 0, 0], active = () =
     return best;
   }
   return {
-    choose, failed,
+    choose, failed, pace: createPace(g, secondsPerHour),
     open: (shop, h) => isOpenAt(shop.k, h, ci, Date.now(), shop.name + '@' + Math.round(shop.x) + ',' + Math.round(shop.z)),
     same: (a, b) => goalKey(a) === goalKey(b),
     set cur(q) { cur = q; }, get cur() { return cur; },
