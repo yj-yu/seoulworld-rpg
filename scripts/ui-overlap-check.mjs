@@ -213,7 +213,7 @@ async function runPoss(pw, vp) {
     await setTag('poss-card');
     const card = await p.waitForFunction(() => document.querySelector('#koop-me button.y'), null, { timeout: 90000 }).then(() => true, () => false);
     if (card) { await p.waitForTimeout(1200); await sample('poss-card'); await p.evaluate(() => document.querySelector('#koop-me button.y')?.click()); }
-    else await p.evaluate(() => window.__game.ensureNpc?.().then(n => n.readyPromise.then(() => n.liveAs(n.citizens.find(c => c.plan && c.age >= 20), 1))));
+    else await p.evaluate(() => { void window.__game.ensureNpc?.().then(n => n.readyPromise.then(() => n.liveAs(n.citizens.find(c => c.plan && c.age >= 20), 1))); }); // 기다리지 않는다 (evaluate에는 시간 제한이 없어 멈출 수 있다)
     res.how = card ? 'card' : 'api';
     const ok = await p.waitForFunction(() => window.__game?.npc?.life?.n || document.getElementById('npc-life-btn'), null, { timeout: 30000 }).then(() => true, () => false);
     if (!ok) throw new Error('possession did not start');

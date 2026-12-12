@@ -84,6 +84,8 @@ export async function create({ g, ui, toast, find, active }) {
     const bs = box.style;
     if (tch()) {
       const tops = ['god-wish', 'npc-life-btn', 'life-pill', 'mb-stick'].map(i => D.getElementById(i)).filter(e => e?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })).map(e => e.getBoundingClientRect().top).filter(t => t > 0);
+      // 소원 알약은 늦게 뜨거나 비었다가 자라므로, 없어도 그 자리(자동 생활 단추 위 30 px 띄운 한 줄)를 비워 둔다
+      const bt = btn.getBoundingClientRect().top; if (bt > 0) tops.push(bt - 42);
       const top = tops.length ? Math.min(...tops) : innerHeight - 200;
       Object.assign(bs, { left: '8px', transform: 'none', alignItems: 'flex-start', bottom: Math.round(innerHeight - top + 8) + 'px' });
       th.style.maxWidth = Math.round(Math.min(260, innerWidth * .62)) + 'px';
