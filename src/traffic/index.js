@@ -2431,7 +2431,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     if (APM?.on) { if (car) APM.update(dt); else APM.set(false); } else APM?.idle();
     respawnBudget = 6;
     chaseD = Infinity;
-    // 시간대별 교통량: 밤에는 승용차 절반, 낮에는 8할, 출퇴근(아침,노을)에는 전부. 끄는 차는 멀리 있을 때만 사라진다.
+    // 시간대별 교통량: 밤에는 승용차 58%, 낮에는 84%, 출퇴근(아침,노을)에는 전부. 끄는 차는 멀리 있을 때만 사라진다.
     let dn = TM.todDens?.[globalThis.__game?.env?.tod] ?? 1;
     // [BLDG-B] Seoul on Saturdays, Sundays and public holidays: the same weekend road curve as the regional cities (RX.RUSH_SHARE_WE,
     //   estimated) over the weekday one at this hour scales the time of day density (quiet weekend mornings, fuller afternoons)
