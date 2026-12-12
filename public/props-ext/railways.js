@@ -4,8 +4,8 @@
 // 승강장: OSM 다각형, 윗면은 선로 + 1.6 m(고상홈), 선로 쪽 노란 안전선, OSM covered/shelter=yes일 때만 지붕과 기둥.
 // 전차선: 전주(실제 OSM 점 또는 50 m마다 추정) InstancedMesh, 전차선,조가선 2가닥 LineSegments.
 // 서울 밖 전국은 16 km 타일(public/korea/rw_*.json)을 필요할 때 받고, 높이는 지형에서 그때 구한다.
-// 선로 위 역 건물(선상역사)은 기둥 위 상자로 같은 메시에. 메시 3개(그리기 3번). 플레이어 1.5 km 안만, 250 m 움직이면 다시 만든다(생성기로 프레임마다 3 ms씩 나눠 만들고 다 되면 바꿈).
-// 서울 데이터도 4 km 타일(public/rail/s_*.json)로 근처만 받는다. 땅 높이가 늦게 오면(지형 타일) 2초마다 확인해 다시 만든다.
+// 선로 위 역 건물(선상역사)은 기둥 위 상자로 같은 메시에. 메시 3개(그리기 3번). 플레이어 1.5 km 안만(저사양 750 m), 250 m 움직이면 다시 만든다(생성기로 프레임마다 3 ms씩 나눠 만들고 다 되면 바꿈).
+// 서울 데이터도 4 km 타일(public/rail/s_*.json)로 근처만 받는다. 땅 높이가 늦게 오면(지형 타일) 4초마다 확인해 다시 만든다.
 import { RAIL_STATIONS } from './rail-corridors.js';
 // [BLDG-A] 역 구간 선로 잇기(추정): rw 타일의 지방 일반 선로가 역 안에서 끊긴 곳(동대구: 역 양쪽 160~300 m에서 모든 조각이 끝나 약 380 m 빔, 덮인 역 구간이 OSM
 // 가공에서 빠진 것으로 보임)을 잇는다. 다른 조각과 끝점을 나누지 않는 끝(자유 끝) 두 개가 100~450 m 떨어져 있고, 두 끝의 바깥 방향이 서로 마주 보며(각 끝 방향과
@@ -56,7 +56,7 @@ export function bridgeStationGaps(pieces, stations = RAIL_STATIONS) {
   }
   return out;
 }
-const R = 1500, STEP = 5, GAUGE = .7175, CL = 1.3;
+const STEP = 5, GAUGE = .7175, CL = 1.3;
 const C_PLAT = [.66, .65, .62], C_YEL = [.86, .70, .12], C_ROOF = [.42, .45, .48], C_COL = [.30, .33, .36], C_BAL = [.18, .17, .155], C_RAIL = [.30, .22, .17], C_RAILT = [.72, .71, .70], C_CON = [.60, .60, .58], C_CON2 = [.50, .50, .49], C_GLS = [.16, .21, .25];
 
 function mastGeo(THREE) {
@@ -77,6 +77,10 @@ function mastGeo(THREE) {
 }
 
 export function createRailways({ THREE }, scene, heightAt) {
+  // 저사양은 옥상 소품 재배치를 건너뛰므로 선로 로딩과 지형 보정은 별도로 진행한다.
+  // 일반 모드에서도 모듈이 늦게 로드되면 다음 재배치까지 정지한 채 기다리지 않는다.
+  const forceLow = new URLSearchParams(globalThis.location?.search).get('lowspec') === '1';
+  let low = false, R = 1500, dead = false;
   let D = null, key = '', mesh = null, masts = null, wires = null, probes = [], lastProbe = 0;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0, side: THREE.DoubleSide });
   mat.onBeforeCompile = s => {
@@ -95,7 +99,15 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
   // 첫 생성 때 렌더 중 셰이더 컴파일 끊김이 없게 세 재질을 미리 병렬 컴파일 (작은 임시 메시, 장면에는 넣지 않음)
   { const wh = window.__game?.zeroHitch?.warmHidden, tg = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, -9999, 0, .1, -9999, 0, 0, -9999, .1], 3)); tg.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
     if (wh) { const o = new THREE.Group(); o.add(Object.assign(new THREE.Mesh(tg, mat), { receiveShadow: true }), new THREE.LineSegments(tg, lmat), new THREE.InstancedMesh(tg, mmat, 1)); wh(o); } }
-  fetch(new URL('data/railways.json', document.baseURI)).then(r => r.json()).then(j => { D = j; key = ''; kick(); }, () => {});
+  const follow = () => {
+    const p = window.__game?.st?.pos;
+    if (p && !dead) api.update(p.x, p.z);
+  };
+  const timer = setInterval(follow, 500);
+  fetch(new URL('data/railways.json', document.baseURI)).then(r => r.json()).then(j => {
+    if (dead) return;
+    D = j; key = ''; follow(); kick();
+  }, () => {});
   // 서울 밖 전국: public/korea/rw_{gx}_{gz}.json (16 km 타일, scripts/build-korea-railways.mjs), 목록은 D.k. 높이 없이 상태와 고가 여유 높이 c만 있다
   // 서울: public/rail/s_{gx}_{gz}.json (4 km 타일, 안은 1 km 칸 t,m,p), 목록은 D.s. 받은 칸은 SD에 모은다
   const KT = new Map(), ST = new Set(), SD = { t: {}, m: {}, p: {}, h: {} };
@@ -129,10 +141,12 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
   let gen = null, sliceT = 0, dirty = 0, lp = null, raf = 0, api = null;
   // [BLDG-A] 서울 밖 열차(trains.js, 번들 밖): 지방 일반 선로가 처음 생길 때 불러 오고, 다시 만들 때마다 그린 높이 그대로의 선로를 넘긴다
   let TR = null, trP = null, nBridged = 0, bridgedPts = [];
-  // update는 소품을 다시 놓을 때만 불리므로, 만드는 중이거나 타일이 새로 오면 자체 프레임 루프로 이어 간다
-  const pump = () => { raf = 0; if (!lp || !D) return; api.update(lp[0], lp[1]); if (gen || dirty) raf = requestAnimationFrame(pump); };
-  const kick = () => { if (!raf) raf = requestAnimationFrame(pump); };
+  // 생성 중이거나 새 타일이 오면 프레임당 한 번만 다음 조각을 만든다.
+  const pump = () => { raf = 0; if (!lp || !D) return; api.update(lp[0], lp[1]); if (gen || dirty) kick(); };
+  const kick = () => { if (!dead && !raf) raf = requestAnimationFrame(pump); };
   function* buildGen(px, pz) {
+    // 첫 조각을 만들기 전 도착한 타일은 아래 tracksOf에 이미 반영된다.
+    dirty = 0;
     const newProbes = [], newTrk = [], newPlat = []; kG.clear();
     const P = [], N = [], C = [], A = [], I = [], W = [];
     // 면 법선은 그 자리에서(computeVertexNormals 없이), 색은 0~255 정수(Uint8 정규화)
@@ -147,8 +161,8 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     const TK = tracksOf(px, pz), BR = bridgeStationGaps(TK); nBridged = BR.length; bridgedPts = BR.map(b => b[1]);
     for (const [cls, p] of TK.concat(BR)) {
       if (performance.now() - sliceT > 3) yield;
-      // 가까운 조각(500 m 안)만 5 m 간격,레일 입체,노반 비탈. 먼 조각은 10 m 간격, 레일은 노반 셰이더 줄로
-      const d0 = Math.hypot(p[0][0] - px, p[0][1] - pz), near = d0 < 500, step = near ? STEP : 10, slope = d0 < 1000;
+      // 가까운 조각(저사양 220 m, 일반 500 m 안)만 5 m 간격,레일 입체,노반 비탈. 먼 조각은 10 m 간격, 레일은 노반 셰이더 줄로
+      const d0 = Math.hypot(p[0][0] - px, p[0][1] - pz), near = d0 < (low ? 220 : 500), step = near ? STEP : 10, slope = d0 < (low ? 450 : 1000);
       // 다시 나눈 점: [x, z, y, 상태, 거리]
       const S = []; let dist = 0;
       for (let i = 0; i < p.length; i++) {
@@ -328,6 +342,11 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     update(px, pz) {
       lp = [px, pz]; TR?.setPlayer(px, pz);
       if (!D) return;
+      const light = forceLow || !!window.__game?.mobile?.lowSpecActive;
+      if (low !== light) {
+        low = light; R = low ? 750 : 1500;
+        gen = null; key = '';
+      }
       if (gen) { sliceT = performance.now(); if (gen.next().done) gen = null; }
       const kt = ktiles(px, pz);
       for (const t of kt) if (!KT.has(t)) {
@@ -349,6 +368,6 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
         if (probes.some(([x, z, y]) => Math.abs(gnd(x, z, y) - y) > .5 && Math.abs(gnd(x, z, y) - y) < 200)) { gen = buildGen(px, pz); kick(); }
       }
     },
-    dispose() { gen = null; lp = null; cancelAnimationFrame(raf); clear(); TR?.dispose(); TR = null; mgeo.dispose(); mmat.dispose(); mat.dispose(); lmat.dispose(); D = null; },
+    dispose() { dead = true; clearInterval(timer); gen = null; lp = null; cancelAnimationFrame(raf); clear(); TR?.dispose(); TR = null; mgeo.dispose(); mmat.dispose(); mat.dispose(); lmat.dispose(); D = null; },
   };
 }
