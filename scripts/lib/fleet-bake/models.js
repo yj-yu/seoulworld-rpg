@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { FleetSpecs as specs } from '../../../src/fleet/specs.js';
 import * as FleetRoadster from './roadster.js';
+import { passenger, intake, valance } from './passenger.js';
 import * as FleetDetails from './details.js';
 import * as FleetPoliceModel from './police-model.js';
 const T = THREE;
@@ -154,10 +155,11 @@ function shell(id,g,finish,spec){
     const a=stations[i-1],b=stations[i],f=clamp((z-a[0])/(b[0]-a[0]));
     let y=a[1]+(b[1]-a[1])*f;
     const topSection=i>1&&i<4;
-    const arch=topSection?.012:style.boxy?.012:.045;
+    const arch=topSection||style.boxy ? .012 : design ? .067 : .045;
     y+=H*arch*Math.sin(f*Math.PI);
     return [y,width(z)*(a[2]+(b[2]-a[2])*f)];
   }
+  const design=!van&&!style.truck&&passenger(id,{quad,tri,s,W,L,col,back,front,cap,top,boxy:style.boxy});
   const canopyCuts=[tail,back,crown,front,hood];
   for(let i=1;i<stations.length;i++)canopyCuts.push((stations[i-1][0]+stations[i][0])/2);
   canopyCuts.sort((a,b)=>a-b);
@@ -176,7 +178,7 @@ function shell(id,g,finish,spec){
     };
     const r=row(a),t=row(b);
     for(let k=0;k<r.length-1;k++){
-      quad(target,paint,r[k],r[k+1],t[k+1],t[k]);
+      quad(target,design&&design.roof(k,a,b)?design.sunGlass:paint,r[k],r[k+1],t[k+1],t[k]);
       if(wind){
         const colors=target.c;
         for(let vertex=0;vertex<6;vertex++){
@@ -249,11 +251,14 @@ function shell(id,g,finish,spec){
           const f=[.56,1,1,.56,1,.56][k];
           for(let c=0;c<3;c++)panel.c[panel.c.length-18+k*3+c]*=f;
         }
-        const pa=glassSide(a,.95),pb=glassSide(b,.95),qa=glassSide(a,.82),qb=glassSide(b,.82);
-        for(const v of [pa,pb,qa,qb])v[0]+=side*.002;
-        if(!pillar)quad(panel,0x49616e,pa,pb,qb,qa);
-        const loA=glassSide(a,.02),loB=glassSide(b,.02),bot=p=>[p[0]+side*.007,p[1]-.024,p[2]];
-        quad(panel,id==="suv_c"?chrome:windowEdge,loA,loB,bot(loB),bot(loA));
+        if(design&&!pillar)design.window(panel,side,a,b,glassSide);
+        else {
+          const pa=glassSide(a,.95),pb=glassSide(b,.95),qa=glassSide(a,.82),qb=glassSide(b,.82);
+          for(const v of [pa,pb,qa,qb])v[0]+=side*.002;
+          if(!pillar)quad(panel,0x49616e,pa,pb,qb,qa);
+          const loA=glassSide(a,.02),loB=glassSide(b,.02),bot=p=>[p[0]+side*.007,p[1]-.024,p[2]];
+          quad(panel,id==="suv_c"?chrome:windowEdge,loA,loB,bot(loB),bot(loA));
+        }
         if(mid<back+.115&&mid>back-.04&&["sedan_l","suv_mid","suv_c"].includes(id))
           quad(panel,id==="suv_c"?chrome:col,glassSide(a,.015),glassSide(a,.968),glassSide(b,.968),glassSide(b,.015));
       }
@@ -375,7 +380,8 @@ function shell(id,g,finish,spec){
       box(lens,color,side*.35,1.735,.04,.684,.103,.264);
       part(g,side>0?"patrol-red":"patrol-blue",lens).visible=false;
     }
-  }else koreanFascia(id,s,W,L,top(1),top(-1),col);
+  }else koreanFascia(id,s,W,L,top(1),top(-1),col,!!design);
+  if(design)design.deck();
   for(const side of [-1,1]){
     // Lamp lenses turn the corner onto the fender. The side surface bows out over the tyre.
     const tailZ=-.90;
@@ -405,7 +411,7 @@ const koreanCars=new Set(["sedan_c","suv_c","sedan_l","suv_mid","kcar_box","seda
 // Each fascia is drawn in its own orthographic front elevation, then formed around the
 // convex bumper. Thin lenses, radiator openings, intake vanes and the plated rims all
 // have separate depths. This preserves the identity at oblique angles with a single material.
-function koreanFascia(id,s,W,L,h,t,paint){
+function koreanFascia(id,s,W,L,h,t,paint,design){
   const dark=0x161a1f, graphite=0x373d43, smoke=0x53616d, sil=0x9fadb6, ice=0xe5f4fd;
   const square=["kcar_box","suv_c","suv_mid"].includes(id);
   let back=false,depth=.043;
@@ -451,7 +457,13 @@ function koreanFascia(id,s,W,L,h,t,paint){
     const v=point(0,y),z=v[2]+(back?-.04:.04);
     box(s,trim,0,v[1],z,.385,.095,.018);
     box(s,taxi?0xf3ce6b:0xe0e4df,0,v[1],z+(back?-.012:.012),.36,.079,.014);
-    for(let i=0;i<7;i++)box(s,0x34414a,(i-3)*.036,v[1],z+(back?-.022:.022),i===2?.026:.014,.035,.005);
+    if(design){
+      // The embossed marks only need their visible front faces.
+      for(let i=-3;i<=3;i++){
+        const x=i*.036, w=i===-1?.013:.007, y=v[1], d=z+(back?-.025:.025);
+        quad(s,0x34414a,[x-w,y-.018,d],[x+w,y-.018,d],[x+w,y+.018,d],[x-w,y+.018,d]);
+      }
+    }else for(let i=0;i<7;i++)box(s,0x34414a,(i-3)*.036,v[1],z+(back?-.022:.022),i===2?.026:.014,.035,.005);
   }
   function grille(w,low,high,pattern){
     const shrink=x=>(Math.max(0,Math.abs(x)/w-.80)/.20)**2;
@@ -467,7 +479,7 @@ function koreanFascia(id,s,W,L,h,t,paint){
           polygon(j%2?0x87919a:0x6b7680,[[x,y+dy*.44],[x+dx*.45,y],[x+dx*.87,y+dy*.44],[x+dx*.44,y+dy*.22]]);
         }
       }
-    }else if(pattern==="vanes"){
+    }else if(pattern==="vanes"&&!(design&&id.startsWith("sedan"))){
       for(let j=1;j<=3;j++)band(graphite,-w*.92,w*.92,low+(high-low)*j/4,low+(high-low)*j/4+.014);
     }
     depth-=.023;
@@ -548,6 +560,7 @@ function koreanFascia(id,s,W,L,h,t,paint){
       lamps(k,[[.663,.371],[.788,.383]],.041);
     });plate(.47,true);
   }
+  if(design)intake(id,{flank,trace,lamps});
   // No maker badges: real brand emblems are left off the stamped face.
   function badge(){}
   badge(id==="kcar_box"?.78:id==="truck_1t"?.80:.962);
@@ -580,6 +593,7 @@ function koreanFascia(id,s,W,L,h,t,paint){
     trace(red,[[-.84,.89],[-.72,.84],[0,.817],[.72,.84],[.84,.89]],.026,.043);
     if(id==="sedan_mid")mirrored(k=>trace(red,[[k*.79,.868],[k*.79,.686]],.031,.04));
   }
+  if(design)valance(id,{trace,flank});
   // The tailgate recess, low reflectors and badge should still read at a rear quarter angle.
   badge(id==="sedan_l"||id==="sedan_mid"?.739:.858);
   if(square)band(graphite,-.272,.272,.47,.641,.016);
