@@ -13,12 +13,22 @@ import { WORKER_TABLES } from '../src/worker-tables.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), CH = path.join(ROOT, 'public/chunks'), OUT = path.join(ROOT, 'public/data/deck-ends.json');
 const G = .05, TIER_H = WORKER_TABLES[17][1];
 const sk = (x, z) => Math.round(x * .25) + ',' + Math.round(z * .25);
+// OSM 지상 판정과 실제 청크의 고속화도로 지상 끝점이 함께 있는 곳만 교대로 쓴다.
+// 입체교차로 한복판의 교량끼리 만나는 점은 지상 판정만으로 내리지 않는다.
+const osmGround = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, 'data/roads/deck-joints-osm.json'))).ground);
+const approaches = new Set(), deckEnds = new Map();
 const pieces = new Map();
 for (const f of fs.readdirSync(CH)) {
   if (!/^c_-?\d+_-?\d+\.bin$/.test(f)) continue;
   const b = fs.readFileSync(path.join(CH, f));
   for (const r of decodeChunk(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)).roads) {
     const fl = r.flags, tier = (fl & RFLAG_LAYER_MASK) >>> RFLAG_LAYER_SHIFT;
+    if (r.c <= 2 && r.pts.length >= 4) for (const i of [0, r.pts.length - 2]) {
+      const x = r.pts[i], z = r.pts[i + 1], key = x + ',' + z;
+      if (!osmGround.has(Math.round(x) + ',' + Math.round(z))) continue;
+      if (!(fl & RFLAG_BRIDGE)) approaches.add(key);
+      else if (r.c === 0 && (fl & RFLAG_EXPLICIT) && tier !== 3) deckEnds.set(key, sk(x, z));
+    }
     if (!(fl & RFLAG_BRIDGE) || !(fl & RFLAG_EXPLICIT) || r.c > 5 || tier == 3 || r.pts.length < 4) continue;
     const p = r.pts, n = p.length;
     let L = 0; for (let i = 2; i < n; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
@@ -33,6 +43,7 @@ for (const q of pieces.values()) {
   if (!q.ca) ground.add(q.a); if (!q.cz) ground.add(q.z);
   for (const k of [q.a, q.z]) { dhMin.set(k, Math.min(dhMin.get(k) ?? 99, q.dh)); dhMax.set(k, Math.max(dhMax.get(k) ?? 0, q.dh)); }
 }
+for (const key of approaches) if (deckEnds.has(key)) ground.add(deckEnds.get(key));
 // 여러 출발점 다익스트라 (작은 그래프라 단순 배열 큐)
 const dist = new Map(), Q = [];
 for (const g of ground) { dist.set(g, 0); Q.push([0, g]); }

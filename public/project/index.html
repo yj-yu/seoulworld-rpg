@@ -128,6 +128,18 @@ h3{font-size:19px;margin:0 0 6px;letter-spacing:-.005em}
 p.lead{font-size:18px;color:var(--ink2)}
 .abstract p{font-size:17px;text-align:justify;hyphens:auto}
 
+/* Street observations and repeatable checks */
+#street{display:grid;grid-template-columns:1fr 1fr;gap:24px 48px}
+#street article{border-top:1px solid var(--ink);padding-top:22px;scroll-margin-top:72px}
+#street [lang=ko]{word-break:keep-all;overflow-wrap:anywhere}
+#street h3{margin-top:24px}
+#street p{margin:6px 0;color:var(--ink2)}
+#street details{grid-column:1/-1;border-block:1px solid var(--line);padding:14px 0}
+#street summary{cursor:pointer;font-weight:600;color:var(--accent2)}
+#street code{font:14px/1.7 var(--mono);overflow-wrap:anywhere}
+#street .commands{margin:14px 0;white-space:pre-wrap}
+@media(max-width:800px){#street{grid-template-columns:1fr}}
+
 /* features */
 .feat{display:grid;grid-template-columns:1.25fr 1fr;gap:34px;align-items:center;margin:46px 0}
 .feat.rev{grid-template-columns:1fr 1.25fr}
@@ -230,6 +242,8 @@ footer p{margin:6px 0}
     <p class="affil">An ongoing open-source community project aiming at all of Korea. Code under MIT, data under the licenses of its sources.</p>
     <div class="links">
       <a class="btn play" href="../">Play in browser</a>
+      <a class="btn" href="../?lang=ko" lang="ko">한국어로 플레이</a>
+      <a class="btn ghost" href="#street">Street guide / <span lang="ko">거리 안내</span></a>
       <a class="btn" href="https://huggingface.co/spaces/yj2218/ko-op">Play on Hugging Face</a>
       <a class="btn" href="https://github.com/yj-yu/koreaworld-rpg">Code</a>
       <a class="btn ghost" href="https://huggingface.co/datasets/yj2218/koop-research">Dataset</a>
@@ -248,6 +262,40 @@ footer p{margin:6px 0}
     <div class="cap"><span id="tcap">Yeouido and the Han River at sunset, Seoul</span><div class="dots" id="dots"></div></div>
   </div>
   <p class="teaser-note">Captured in the running game in a web browser, highest graphics setting, resized for the web.</p>
+
+  <section id="street" class="first" aria-labelledby="street-title">
+    <article>
+      <h2 id="street-title">A day at street level</h2>
+      <h3>Who is on their way home?</h3>
+      <p>Open the citizen dashboard from the menu. Compare two people's schedules around breakfast. A night worker may be finishing a shift just as a neighbor leaves home. The model estimates energy, hunger and social needs from each person's day.</p>
+      <h3>Walk against the crowd</h3>
+      <p>Watch people meeting on a narrow sidewalk. Look for one to slow down and give way. As you approach, notice the clothes and height that help you recognize the same person when their detailed avatar appears.</p>
+      <h3>Follow the Han River</h3>
+      <p>Press <kbd>/</kbd> and search for 마포대교 (Mapo Bridge). At the north end, follow the ramps onto Gangbyeonbuk-ro. Look where a rising deck meets the road at ground level.</p>
+    </article>
+    <article lang="ko" id="street-ko">
+      <h2>거리에서 만나는 하루</h2>
+      <h3>지금 누가 퇴근하고 있을까요?</h3>
+      <p>아침 식사 무렵 메뉴에서 시민 상황판을 열고 두 사람의 일과를 비교해 보세요. 이웃이 출근할 때 야간 근무자는 일을 마치고 집에 돌아갈 수도 있습니다. 모형은 각자의 일과를 바탕으로 기력과 허기, 사람을 만나고 싶은 정도를 추정합니다.</p>
+      <h3>사람들과 반대 방향으로 걸어 보세요</h3>
+      <p>좁은 보도에서 두 사람이 마주칠 때 누가 속도를 줄이고 길을 비켜 주는지 지켜보세요. 한 사람의 옷차림과 키를 눈여겨보면 가까이 다가가 아바타가 더 또렷해져도 같은 사람인지 알아볼 수 있습니다.</p>
+      <h3>한강을 따라가 보세요</h3>
+      <p><kbd>/</kbd> 키를 눌러 마포대교를 검색하세요. 다리 북단에서 강변북로로 이어지는 진입로를 따라가며 고가도로와 지상 도로가 만나는 지점을 살펴보세요.</p>
+    </article>
+    <details>
+      <summary>What the tests show / <span lang="ko">검증 결과와 재현 방법</span></summary>
+      <p>In the same 509 km of simulated expressways and ramps, flagged height steps fell from 11 to 0. Steep samples fell from 9.13 to 8.38 per km. The audit checks nearby, aligned endpoints for differences of 0.4 to 5 m. It cannot establish the actual height of a bridge.</p>
+      <p lang="ko">같은 고속화도로와 연결로 509km를 검사하니 높이 단차가 감지된 곳은 11곳에서 0곳으로, 급경사 표본은 km당 9.13개에서 8.38개로 줄었습니다. 가까이 있고 방향이 이어지는 도로 끝점의 높이가 0.4m에서 5m까지 차이 나는 곳을 찾습니다. 이 검사로 실제 교량 높이를 알 수는 없습니다.</p>
+      <p><a href="https://github.com/yj-yu/koreaworld-rpg/compare/f65be5096f575ed4e5e75a27b3187ce255dd1aa0...facbc8b5525f6e86f684443ca4a917b76130d2ff">Compare revisions / <span lang="ko">버전 비교</span></a></p>
+      <p>Run the road audit on both revisions. On the current code, the citizen tests check 2,500 simulated schedules, including trips under 15 minutes, then walking, stride and shared appearance.</p>
+      <p lang="ko">두 버전에서 첫 명령으로 도로를 검사하세요. 나머지 명령은 현재 코드에서 15분 미만 이동을 포함한 모형 시민 2,500명의 일정과 보행, 보폭, 아바타 외모의 일관성을 확인합니다.</p>
+      <div class="commands"><code>node scripts/audit-expressways.mjs --top=5
+node tests/npc-daily-life.mjs
+node tests/npc-walking.mjs
+node tests/npc-gait.mjs
+node tests/citizen-avatar.mjs</code></div>
+    </details>
+  </section>
 
   <section id="numbers" class="first">
     <h2>Korea, as the game sees it</h2>

@@ -190,8 +190,13 @@ export function daySchedule(P, i, day, weekend, seg) {
   if (ro === ROLE.NIGHT && !weekend && w !== NO_CHUNK) {
     // 야간 근무: 전날 밤 출근분은 앞 구간(0~퇴근)으로, 당일 밤 출근은 뒤 구간으로
     const off = gauss(r, 6.6, 0.4), on = gauss(r, 21.4, 0.5);
-    at = w; push(off, ACT.WORK, w); go(h, ACT.HOME, on - 0.1 - chunkDistKm(P, w, h) / 22);
-    if (r() < 0.4) outing(13 + r() * 3, 0.6 + r(), nearbyRetail(P, h, r));
+    at = w; push(off, ACT.WORK, w); go(h, ACT.HOME, off);
+    // 퇴근 직후부터 다음 출근까지 한 번에 채우면 오후 외출이 밤으로 밀린다.
+    // 외출 뒤 집으로 돌아와야 다음 출근의 출발점도 집이 된다.
+    if (r() < 0.4) {
+      outing(15 + r() * 2, 0.6 + r(), nearbyRetail(P, h, r));
+      go(h, ACT.HOME, t);
+    }
     push(on - 0.12 - chunkDistKm(P, h, w) / 22, ACT.HOME, h); go(w, ACT.WORK, 24);
     return n;
   }
@@ -251,6 +256,12 @@ function schedOf(P, i, day, weekend) {
   let s = M.m.get(i);
   if (!s) { s = schedTmp.slice(0, daySchedule(P, i, day, weekend, schedTmp) * SEG); if (M.m.size >= SCHED_MAX) M.m.delete(M.m.keys().next().value); M.m.set(i, s); }
   return s;
+}
+// 캐시 원본은 노출하지 않고, 짧은 이동까지 포함한 실제 구간을 게임 일과표에 전달한다.
+export function copySchedule(P, i, day, weekend, seg) {
+  const s = schedOf(P, i, day, weekend);
+  seg.set(s);
+  return s.length;
 }
 export function stateAt(P, i, day, weekend, hour, seg, out) {
   const s = schedOf(P, i, day, weekend), n = s.length / SEG; seg.set(s);

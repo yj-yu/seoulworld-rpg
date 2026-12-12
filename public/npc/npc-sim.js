@@ -3,8 +3,9 @@
 // 지금 이 청크 밖에 나와 있는 사람만 골라 군중 자리에 세운다. 한 모형 시민은 실제 약 150명을 대표하므로
 // 같은 일과(집, 직장, 출발 시각)를 가진 여러 사람으로 펼친다(대표 시민 확장). 이름, 나이, 가구는 시드에서 결정적이다.
 // 그래서 같은 시각 같은 거리에 다시 오면 같은 사람이 같은 이유로 걷고 있다. 나이, 성별, 이름 분포는 추정치다.
-import { createPopulation, decodeCapacity, stateAt, queryLocal, warmLocal, groupOf, ACT, ROLE, NO_CHUNK, ROLE_GROUP, setTerm } from './citizen-sim.js';
-import { isSchoolBreak, dayOfYearMs } from '../lib/kr-holidays.js';
+import { createPopulation, decodeCapacity, copySchedule, stateAt, queryLocal, warmLocal, groupOf, ACT, ROLE, NO_CHUNK, ROLE_GROUP, setTerm } from './citizen-sim.js';
+import { planOutings } from './daily-life.js';
+import { isSchoolBreak, dayOfYearMs, kstDate } from '../lib/kr-holidays.js';
 // 시민 일과에 학교 방학 달력 (day = 올해 day-of-year, 아래 prep): 방학인 날 학생과 아이는 등교하지 않는다
 setTerm((day, uni) => isSchoolBreak(dayOfYearMs(day), uni));
 // [NSIM] 전국 서버 피드(docs/research/NATION-SIM-GPU.md 8절 1, 2단계). ?nationsim=<wss 주소 또는 1> 또는 localStorage 'nationsim'일 때만 켠다.
@@ -22,6 +23,10 @@ const AGE = [[24, 62], [13, 24], [6, 12], [65, 88], [30, 72], [32, 68], [25, 58]
 const HH = [[1, 40.5], [2, 26.5], [3, 18.5], [4, 11.8], [5, 2.7]]; // 2025 센서스 서울 가구원수 비율(%)
 const FT = ['1인 가구', '부부 가구', '3인 가구', '4인 가구', '5인 이상 가구'];
 // 일과 활동 → 게임 활동 키(templates.json ib, ui.ak)
+const today = () => {
+  const { y, m, d } = kstDate();
+  return (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 864e5;
+};
 const ACTK = ['home_rest', 'work_focus', 'commute_transit', 'errand_shop', 'work_focus'];
 
 const mix = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35); h ^= h >>> 15; return Math.imul(h, 0x27d4eb2f) >>> 0; };
@@ -128,16 +133,16 @@ export function create(capBuf, o = {}) {
     return regC;
   }
   let key = '', byChunk = new Map(), day = 0, lastPool = null, pin = null;
-  const seg = new Float32Array(70), st = [0, 0, 0, 0];
+  const seg = new Float32Array(70);
 
   // 주변 청크 목록(tx, tz)의 지금 밖에 보이는 사람을 한 번에 평가한다(이동 220m 또는 30분마다)
   function prep(tiles, hour, weekend) {
-    const d = new Date(); day = Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 864e5);
+    day = today();
     const F = feed(); if (F && nsPrep(F, tiles)) return; nsList = null; // [NSIM]
     if (!seoul()) return; // 서울 인구가 워커에서 오는 중
     const P0 = P; let ch = tiles.map(([x, z]) => PS.idx.get(x + ',' + z)).filter(c => c !== undefined); P = PS;
     if (!ch.length && tiles.length) { const m = tiles[tiles.length >> 1], R = region(m[0], m[1]); if (R) { P = R.P; ch = tiles.map(([x, z]) => P.idx.get(x + ',' + z)).filter(c => c !== undefined && P.cap.res[c] + P.cap.jobs[c] > 0); } }
-    const k = (P.tag || '') + ch.join(',') + '|' + Math.floor(hour * 2) + (weekend ? 'w' : '');
+    const k = day + '|' + (P.tag || '') + ch.join(',') + '|' + Math.floor(hour * 2) + (weekend ? 'w' : '');
     // 인구가 바뀌면(서울과 지역 사이, 지역 타일이 늦게 도착) gen을 올린다: src/npc/index.js가 군중 키에 넣어 주변 행인을 새 인구로 바꾼다
     if (P !== annP) { annP = P; if (P0 && !loaded) api.gen++; loaded = false; }
     if (k === key) return; key = k; byChunk = new Map();
@@ -152,7 +157,7 @@ export function create(capBuf, o = {}) {
   function warm(tx, tz, weekend) {
     const Q = PSn || PS;
     if (nsList || !Q) return;
-    const d = new Date(), dd = Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 864e5), k = tx + ',' + tz + ',' + dd + (weekend ? 'w' : '') + (PSn ? 'n' : '');
+    const dd = today(), k = tx + ',' + tz + ',' + dd + (weekend ? 'w' : '') + (PSn ? 'n' : '');
     if (k !== wK) {
       wK = k; const ch = [];
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const c = Q.idx.get((tx + dx) + ',' + (tz + dz)); if (c !== undefined) ch.push(c); }
@@ -232,14 +237,23 @@ export function create(capBuf, o = {}) {
   }
 
   // 일과를 게임 계획 행으로: [시작, 끝, 활동, 앵커, 속도, 실내, 이유] (routines.json과 같은 형식)
-  function planOf(i, weekend) {
-    const rows = [];
-    for (let t = 0; t < 24; t += 0.5) {
-      const a = stateAt(P, i, day, weekend, t + 0.25, seg, st)[0], ak = ACTK[a], last = rows[rows.length - 1];
-      if (last && last[2] === ak) { last[1] = t + 0.5; continue; }
-      rows.push([t, t + 0.5, ak, a === ACT.HOME ? 'home' : a === ACT.OUT ? 'leisure' : a === ACT.TRANSIT ? 'shelter' : 'work', a === ACT.TRANSIT ? 1.3 : 1, a === ACT.HOME || a === ACT.WORK || a === ACT.SCHOOL ? 1 : 0, ak]);
+  function planOf(i, weekend, seed = P.seeds[i], age = 30, anchors) {
+    const rows = [], size = copySchedule(P, i, day, weekend, seg);
+    // 30분 간격 표본에서는 짧은 이동과 점심이 빠졌다. 위치와 일과표의 경계를 일치시킨다.
+    for (let t = 0; t < size; t += 5) {
+      const a = seg[t + 2], ak = ACTK[a], dest = seg[t + 4], last = rows.at(-1);
+      let key = a === ACT.HOME ? 'home' : a === ACT.WORK || a === ACT.SCHOOL ? 'work' : 'leisure';
+      if (a === ACT.OUT || a === ACT.TRANSIT || a === ACT.SCHOOL && dest !== P.work[i]) {
+        key = dest === P.home[i] ? 'home' : dest === P.work[i] ? 'work' : 'visit' + dest;
+        if (anchors && !anchors[key]) {
+          const [lat, lon] = chunkLL(dest), d = dongOf(dest);
+          anchors[key] = { lat, lon, label: d?.name || d?.gu || anchors.home.label };
+        }
+      }
+      if (last && last[2] === ak && last[3] === key) { last[1] = seg[t + 1]; continue; }
+      rows.push([seg[t], seg[t + 1], ak, key, a === ACT.TRANSIT ? 1.3 : 1, +(a !== ACT.TRANSIT && a !== ACT.OUT), ak]);
     }
-    return rows;
+    return planOutings(rows, seed, day, age);
   }
 
   // 업종과 월급: 경제 모듈의 구별 업종 고용(public/data/economy/base.json, 2023 사업체조사 기반)에서 일터 구의 업종을 뽑는다.
@@ -275,7 +289,9 @@ export function create(capBuf, o = {}) {
   function person(i, k, hour, weekend, pool, moving) {
     const id = i * 64 + k, ro = P.role[i], I0 = ident(id, ro, pool), { age, sx, sex, hsz } = I0, home = P.home[i], work = P.work[i];
     const hd = dongOf(home), pk = age >= 19 && hd && personaFor(P.region ? `${hd.gu}-${hd.name}` : `서울-${hd.gu}`, sx, age, I0.r), name = pk ? pk.name : I0.name, v = pk ? { ...I0.v, ...pk.v } : I0.v, wd = work !== NO_CHUNK && dongOf(work), [hla, hlo] = chunkLL(home), [wla, wlo] = work !== NO_CHUNK ? chunkLL(work) : [hla, hlo];
-    const plan = planOf(i, weekend), ind = industry(ro, wd, mix(id, 2026)), job = ind ? ind.job : JOB[ro], hl = `${hd?.gu || ''} ${hd?.name || ''}`.trim();
+    const ind = industry(ro, wd, mix(id, 2026)), job = ind ? ind.job : JOB[ro], hl = `${hd?.gu || ''} ${hd?.name || ''}`.trim();
+    const anchors = { ...(v.anchors || {}), home: { lat: hla, lon: hlo, label: `${hl} 집` }, work: { lat: wla, lon: wlo, label: wd ? `${wd.name} ${ro === ROLE.STUDENT || ro === ROLE.CHILD ? '학교' : '일터'}` : `${hl} 동네` } };
+    const plan = planOf(i, weekend, I0.r, age, anchors);
     const kid = ro === ROLE.CHILD || ro === ROLE.STUDENT, wks = plan.filter(p => p[2] === 'work_focus' && p[0] < (kid ? 17 : 20)), w0 = wks[0]?.[0], w1 = wks[wks.length - 1]?.[1], out = plan.find(p => p[0] > 4 && p[2] === 'commute_transit' && p[1] <= (w0 ?? 24));
     const story = kid
       ? `${name} ${job}${ro === ROLE.CHILD ? '는' : '은'} ${hl}에 사는 ${age}살입니다.${wks.length ? ` ${fmtH(w0)}부터 ${fmtH(w1)}까지 ${wd?.name || '동네'} 학교에 다닙니다.` : ''}`
@@ -283,11 +299,11 @@ export function create(capBuf, o = {}) {
     const npc = Object.assign({}, v, {
       uuid: 'sim:' + (P.tag ? P.tag + ':' : '') + id, displayName: name, age, sex, occupation: job, districtShort: hd?.gu || v.districtShort, family_type: FT[Math.min(4, hsz - 1)],
       persona: story, plan, rel: [], sim: { agent: i, replica: k, role: ro, pop: P.tag || '', home: hl, work: wd ? `${wd.gu} ${wd.name}` : '', industry: ind?.short || '', wageMan: ind?.wage || 0, estimated: true },
-      anchors: { ...(v.anchors || {}), home: { lat: hla, lon: hlo, label: `${hl} 집` }, work: { lat: wla, lon: wlo, label: wd ? `${wd.name} ${ro === ROLE.STUDENT || ro === ROLE.CHILD ? '학교' : '일터'}` : `${hl} 동네` } },
+      anchors,
     });
     // 화면 아키타입(templates.json ar)은 나이와 성별로: 아동, 청년, 사무(남성 현장직은 kr-worker), 노년
     const grp = groupOf(P, i), ar = arOf(age, sx === 1, grp);
-    return { npc, grp, ar, act: moving ? 'commute_transit' : hour > 11.3 && hour < 13.7 && P.work[i] !== NO_CHUNK ? 'lunch_local' : 'errand_shop' };
+    return { npc, grp, ar, act: moving ? 'commute_transit' : plan.find(r => hour >= r[0] && hour < r[1])?.[2] || 'errand_shop' };
   }
   // id와 역할에서 이름, 나이, 성별, 가구 크기, 말투를 빌릴 페르소나 v (결정적)
   // band >= 0: 서버 나이대(0 = 0-9세, 1 = 10-14세, ..., 13 = 70세 이상) 안에서 고른다 [NSIM]
@@ -388,7 +404,11 @@ export function create(capBuf, o = {}) {
       const key = a.npc.uuid + b.npc.uuid; if (so.cd.get(key) > so.t) continue;
       if (so.cd.size > 4000) for (const [k2, t2] of so.cd) if (t2 < so.t) so.cd.delete(k2);
       so.cd.set(key, so.t + (J.cool || 150));
-      if ((mix(a.hs0 | 0, Math.floor(so.t)) % 1000) / 1000 < (J.p[k] ?? 0.5) && meet(a, b, k, J)) room--;
+      // 약속을 잡은 외출은 아는 사람에게 말을 걸기 쉽고 이동 중에는 덜 멈춘다.
+      const available = a.activity === 'social_chat' || b.activity === 'social_chat';
+      const busy = a.activity === 'commute_transit' || b.activity === 'commute_transit';
+      const chance = (J.p[k] ?? .5) * (busy ? .4 : available ? 1.5 : 1);
+      if ((mix(a.hs0 | 0, Math.floor(so.t)) % 1000) / 1000 < chance && meet(a, b, k, J)) room--;
     }
   }
   // 시민 상황판(public/npc/npc-board.js): 메뉴의 '시민 상황판' 타일이 숨은 #sim-btn을 누른다

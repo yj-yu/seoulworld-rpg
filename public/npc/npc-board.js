@@ -3,13 +3,15 @@
 // 서울 전체가 지금 집, 일터, 이동, 외출에 몇 퍼센트씩 있는지와 하루 흐름, 거리에서 본 만남 통계를 함께 보여 준다.
 // 찾아가기: 그 사람이 있는 곳으로 순간 이동(밖에 있으면 군중 속에 그 사람을 세우고 바로 옆으로), 이 사람으로 살기: 빙의.
 // 욕구, 기분, 생각은 일과에서 계산한 추정치다(실측 아님).
+import { dailyNeeds } from './daily-life.js';
 import { isRestDay } from '../lib/kr-holidays.js';
 import { ACT, ROLE, NO_CHUNK, visibleChunk } from './citizen-sim.js';
 
 const D = document, esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-const fmtH = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60) % 60).padStart(2, '0')}`;
-const clamp = x => Math.max(0, Math.min(1, x));
-const MEALS = [7.5, 12.5, 19];
+const fmtH = h => {
+  const m = Math.round(h * 60) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+};
 
 export function create(S) {
   const J = () => S.so.J?.board, G = () => window.__game;
@@ -55,17 +57,6 @@ export function create(S) {
     const step = Math.max(1, Math.floor(N / 1500)), out = new Float32Array(48);
     for (let s = 0; s < 48; s++) { let n = 0, o = 0; for (let i = 0; i < N; i += step) { const a = S.stateAt(i, s / 2 + 0.25, we)[0]; n++; if (a === ACT.TRANSIT || a === ACT.OUT) o++; } out[s] = o / n; }
     return curve = out;
-  }
-  function needs(n, st, h, metN) {
-    // 사람마다 기상, 식사 시각과 성향이 조금씩 다르다(이름 해시, 추정)
-    let q = 7; for (const ch of n.uuid) q = Math.imul(q ^ ch.charCodeAt(0), 0x5bd1e995) >>> 0;
-    const kid = n.age < 20, wake = (kid ? 7.5 : n.age >= 65 ? 6.5 : 7) + ((q % 7) - 3) * 0.25, mo = (((q >>> 3) % 5) - 2) * 0.35, ex = ((q >>> 7) % 9 - 4) * 0.03, a = st[0];
-    const energy = h >= wake && h < 23 ? clamp(1 - (h - wake) / 18) : clamp(0.3 + 0.7 * Math.min(1, ((h - 23 + 24) % 24) / 8));
-    let last = -5; for (const m of MEALS) if (m + mo <= h) last = m + mo;
-    const full = clamp(1 - (h - last) / 7);
-    const soc = clamp(0.25 + ex + (a === ACT.WORK || a === ACT.SCHOOL ? 0.3 : 0) + (a === ACT.OUT ? 0.15 : 0) + 0.06 * (n.ties?.length || 0) + 0.12 * metN);
-    const fun = clamp(ex * 2 + (a === ACT.OUT ? 0.85 : a === ACT.HOME ? 0.6 : a === ACT.TRANSIT ? 0.35 : clamp(0.75 - 0.06 * Math.max(0, h - 9))));
-    return [energy, full, soc, fun];
   }
   function thought(n, st, h) {
     const md = S.minds?.get(n.uuid)?.thought; if (md) return md; // 마음 층 서버가 준 생각(기억, 성찰에서)
@@ -116,8 +107,8 @@ export function create(S) {
     }
     html += `<h3>${esc(B.people)}</h3><div class="sb-g">`;
     sample.forEach((p, j) => {
-      const n = p.npc, st = S.stateAt(p.i, h, we), ch = whereChunk(p.i, st), dg = ch !== NO_CHUNK && S.dongOf(ch), metN = Object.values(n.met || {}).reduce((a, b) => a + b, 0);
-      const nd = needs(n, st, h, metN), ps = n.age >= 19 && PY?.state(n), mood = nd.reduce((a, b) => a + b, 0) / 4, nx = (n.plan || []).find(r => r[0] > h && r[2] !== 'home_rest') || (n.plan || []).find(r => r[0] > h);
+      const n = p.npc, st = S.stateAt(p.i, h, we), ch = whereChunk(p.i, st), dg = ch !== NO_CHUNK && S.dongOf(ch);
+      const v = dailyNeeds(n, h), nd = [v.ene, v.hun, v.soc, v.fun], ps = n.age >= 19 && PY?.state(n), mood = nd.reduce((a, b) => a + b, 0) / 4, nx = (n.plan || []).find(r => r[0] > h && r[2] !== 'home_rest') || (n.plan || []).find(r => r[0] > h);
       const ties = (n.ties || []).slice(0, 3).map(([nm, k]) => `${esc(nm)}(${esc(tl[k])})`), met = Object.entries(n.met || {}).slice(0, 3).map(([nm, v]) => `${esc(nm)} ${v}회`);
       html += `<div class="sb-c"><b>${esc(n.displayName)}</b> <small>${n.age}세 ${esc(n.occupation)}${p.near ? ' 📍근처' : ''}</small> <span style="float:right;font-size:18px" title="${ps ? esc(B.mind?.tip || '') : ''}">${ps ? ps.t.emoji : ['😩', '😐', '🙂', '😄'][Math.min(3, Math.floor(mood * 4))]}</span><br>
 ${ps && B.mind ? `<small style="color:#f9a8d4">${esc(B.mind.sit[ps.r.friend ? 'friend' : ps.t.sit] || '')}, ${esc(B.mind.ls)} ${ps.p.ls}</small><br>` : ''}

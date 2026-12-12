@@ -57,7 +57,7 @@
     "now": "지금",
     "next": "다음",
     "needs": ["기운", "배부름", "어울림", "즐거움"],
-    "ak": { "home_rest": "집에서 쉬기", "work_focus": "일, 공부", "commute_transit": "이동", "errand_shop": "볼일, 외출" },
+    "ak": { "home_rest": "집에서 쉬기", "work_focus": "일, 공부", "commute_transit": "이동", "errand_shop": "볼일, 외출", "lunch_local": "식사", "park_leisure": "동네 산책 중", "social_chat": "이웃과 담소 중", "exercise_run": "운동,러닝 중", "cafe_break": "카페에서 쉬는 중" },
     "est": "욕구와 생각은 일과에서 계산한 추정치입니다. 관계는 시뮬 인구 구조(가구, 일터, 학교, 동네)에서 나옵니다.",
     "went": "📍 {0} 씨가 있는 {1}(으)로 왔어요. 근처 군중 속에 있어요.",
     "wd": ["평일", "주말"],

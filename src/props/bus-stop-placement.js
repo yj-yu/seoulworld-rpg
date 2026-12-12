@@ -2,12 +2,13 @@
 import { segD, segDist, key, CELL } from './streetlight-placement.js';
 
 const { min: Mmin, max: Mmax, abs: Mabs, hypot: Mhypot, floor: Mfloor, sqrt: Msqrt, atan2: Matan2, sign: Msign } = Math;
-export const SHELTER_LEN = 7.6, SHELTER_DEPTH = 1.6, CURB_GAP = 0.55;
+export const SHELTER_LEN = 7.6, SHELTER_DEPTH = 1.6, CURB_GAP = 0.65;
+// Leave 0.10 m beyond ROAD_PAD at the front canopy edge; exact contact is unstable on rotated roads.
 export const SIGN_DX = SHELTER_LEN / 2 + 0.85, SIGN_DV = 0.35;
 const CANOPY_HALF_LEN = SHELTER_LEN / 2 + 0.15, CANOPY_FRONT = -SHELTER_DEPTH / 2 - 0.35, CANOPY_BACK = SHELTER_DEPTH / 2 + 0.08;
 const SIGN_HALF_LEN = 0.31, SIGN_HALF_DEPTH = 0.065, SIGN_V = -SHELTER_DEPTH / 2 + SIGN_DV;
 const FOOTPRINT = [];
-for (let i = 0; i <= 16; i++) for (let j = 0; j <= 4; j++) FOOTPRINT.push([CANOPY_HALF_LEN * (i / 8 - 1), CANOPY_FRONT + (CANOPY_BACK - CANOPY_FRONT) * j / 4]);
+for (let i = 0; i <= 32; i++) for (const v of [CANOPY_FRONT, -0.6, 0, 0.6, CANOPY_BACK]) FOOTPRINT.push([CANOPY_HALF_LEN * (i / 16 - 1), v]);
 for (const u of [SIGN_DX - SIGN_HALF_LEN, SIGN_DX, SIGN_DX + SIGN_HALF_LEN]) for (const v of [SIGN_V - SIGN_HALF_DEPTH, SIGN_V, SIGN_V + SIGN_HALF_DEPTH]) FOOTPRINT.push([u, v]);
 export const SLIDE = [0, ...Array.from({ length: 36 }, (_, i) => [-(i + 1) * 1.5, (i + 1) * 1.5]).flat()];
 export const SIDEWALK_LIFT = { 1: 0.24, 2: 0.235 };
@@ -71,7 +72,7 @@ export function* placeBusStopsSteps({ anchors, roads, cx, cz, R, heightAt, cover
   arterials.forEach((r, ri) => { for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i]; for (let gi = Mfloor(Mmin(ax, bx) / AC); gi <= Mfloor(Mmax(ax, bx) / AC); gi++) for (let gj = Mfloor(Mmin(az, bz) / AC); gj <= Mfloor(Mmax(az, bz) / AC); gj++) { const k = key(gi, gj), b = AG.get(k), v = ri * 65536 + i; if (b) b.push(v); else AG.set(k, [v]); } } });
   for (const a of localAnchors) {
     yield;
-    let road = null, best = Infinity, fx = 0, fz = 0, ux = 0, uz = 0;
+    const matches = [];
     const segs = new Set();
     for (let gi = Mfloor((a.x - 48) / AC); gi <= Mfloor((a.x + 48) / AC); gi++) for (let gj = Mfloor((a.z - 48) / AC); gj <= Mfloor((a.z + 48) / AC); gj++) for (const v of AG.get(key(gi, gj)) || []) segs.add(v);
     const sl = [...segs].sort((p, q) => p - q), near48 = new Set();
@@ -81,21 +82,24 @@ export function* placeBusStopsSteps({ anchors, roads, cx, cz, R, heightAt, cover
     }
     for (const v of sl) { const r = arterials[v >> 16], i = v & 65535; {
       const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], [d, L2, dx, dz] = segD(a.x, a.z, { ax, az, bx, bz });
-      if (L2 < 1 || d > Mmax(6, r.w * 0.4) || d >= best) continue;
+      if (L2 < 1 || d > Mmax(6, r.w * 0.4)) continue;
       const L = Msqrt(L2), dot = (dx * a.tx + dz * a.tz) / L;
       if (Mabs(dot) < 0.85) continue;
       const t = Mmax(0, Mmin(1, ((a.x - ax) * dx + (a.z - az) * dz) / L2));
-      best = d; road = r; fx = ax + dx * t; fz = az + dz * t; ux = dx / L * Msign(dot); uz = dz / L * Msign(dot);
+      matches.push({ road: r, d, fx: ax + dx * t, fz: az + dz * t, tx0: dx / L * Msign(dot), tz0: dz / L * Msign(dot) });
     } }
-    if (!road) continue;
+    if (!matches.length) continue;
+    matches.sort((p, q) => p.d - q.d);
     const cands = arterials.filter((r, ri) => near48.has(ri));
-    const off = road.w / 2 + CURB_GAP + SHELTER_DEPTH / 2, tx0 = ux, tz0 = uz;
     let done = false;
-    for (const side of [1, -1]) for (const ds of SLIDE) {
+    // Try the next aligned segment if the closest one has no usable sidewalk.
+    for (const side of [1, -1]) for (const { road, fx, fz, tx0, tz0 } of matches) for (const ds of SLIDE) {
       if (done) break;
       yield;
-      ux = tx0 * side; uz = tz0 * side;
+      const ux = tx0 * side, uz = tz0 * side;
+      const off = road.w / 2 + CURB_GAP + SHELTER_DEPTH / 2;
       const nx = -uz, nz = ux, x = fx + ux * ds + nx * off, z = fz + uz * ds + nz * off;
+      if (Mhypot(x - a.x, z - a.z) >= 56) continue;
       let why;
       for (const [u, v] of FOOTPRINT) {
         const sx = x + ux * u + nx * v, sz = z + uz * u + nz * v;

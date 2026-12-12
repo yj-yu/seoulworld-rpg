@@ -58,6 +58,20 @@ for (const p of got) {
   const dy = p.y - SIDEWALK_LIFT[1];
   assert.ok(dy <= slope(p.x, p.z) + 1e-9 && slope(p.x, p.z) - dy < 0.35, `${p.name} ground snap ${dy}`);
 }
+// A rotated road far from the origin must not depend on floating-point contact at ROAD_PAD.
+{
+  const ox = 314159.25, oz = -271828.75, tx = Math.cos(0.73), tz = Math.sin(0.73);
+  const at = (u, v = 0) => [ox + tx * u - tz * v, oz + tz * u + tx * v];
+  const pts = [at(-100), at(100)];
+  const road = { c: 2, w: 14, pts, sidewalkRuns: [pts] };
+  const [x, z] = at(0, 3);
+  const [p] = placeBusStops({ ...base, anchors: [{ name: 'rotated', x, z, tx, tz }], roads: [road], cx: ox, cz: oz, heightAt: () => 0 });
+  assert.ok(p && !p.flipped, 'rotated arterial has a right-side shelter');
+  for (const [px, pz] of footprint(p)) {
+    const d = segD(px, pz, segsOf([road])[0])[0];
+    assert.ok(d >= 7.25 && d <= 9.9, 'canopy stays clear of carriageway and inside sidewalk');
+  }
+}
 assert.equal(placeBusStops({ ...base, coverAt: () => 3 }).length, 0, 'water blocks');
 assert.equal(placeBusStops({ ...base, isBlocked: () => true }).length, 0, 'buildings block');
 assert.equal(placeBusStops({ ...base, heightAt: (x, z) => z * 0.5 }).length, 0, 'steep cross slope rejected');
@@ -69,6 +83,15 @@ const fasciaObstacle = (x, z) => Math.abs(x - 80) < 0.25 && z > 15.15 && z < 15.
 const clearFascia = placeBusStops({ ...base, isBlocked: fasciaObstacle }).find(p => p.name === 'E');
 assert.ok(clearFascia && !footprint(clearFascia).some(([x, z]) => fasciaObstacle(x, z)), 'front overhang clears obstacle');
 console.log(`[PASS] R03 bus stops synthetic: ${got.length} shelters, 차도 침범 0건, 교차로 컷 회피, 가로등 이격`);
+
+// A nearby parallel road can have a cut sidewalk. The next aligned road must be tried.
+{
+  const close = { c: 2, w: 4, pts: [[-100, 0], [100, 0]], sidewalkRuns: [[[80, 0], [100, 0]]] };
+  const next = { c: 2, w: 4, pts: [[-100, 5], [100, 5]], sidewalkRuns: [[[-100, 5], [100, 5]]] };
+  const result = placeBusStops({ ...base, roads: [close, next], anchors: [{ name: 'parallel', x: 0, z: 0, tx: 1, tz: 0 }], heightAt: () => 0 });
+  assert.equal(result.length, 1, 'tries another aligned road when nearest sidewalk is cut');
+  assert.ok(result[0].z > 7, 'prefers the usable right-hand sidewalk');
+}
 
 // 렌더 모듈: Draw Call 2(쉘터 + 광원 풀), TOD, dispose 1회
 {

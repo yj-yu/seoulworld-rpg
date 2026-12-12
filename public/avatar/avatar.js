@@ -2,7 +2,7 @@
 // 번들 밖 모듈(src/lazy-entry.js가 extMod('avatar')로 부름). 쓰는 번들 함수와 three는 __koopLib로 받는다. CSS는 src/avatar/avatar.css(번들)
 const { THREE, GLTFLoader, lruG, mkEl, ldJ, svJ, makeGeo, getSh } = globalThis.__koopLib;
 import { buildHeadAcc, buildBackAcc, critique, improve, generate } from './avatar-style.js';
-import { createMotion, PB, bindAnkles, switchClip as playClip, clipRateOf } from './avatar-motion.js';
+import { createMotion, PB, bindAnkles, switchClip as playClip, clipRateOf, stepCitizenMotion } from './avatar-motion.js';
 import * as LK from './look.js';
 const { WIDTH } = LK;
 
@@ -372,6 +372,10 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     out.acc = {};
     for (const [k, v] of Object.entries(raw.acc || {})) if (SA[k] && Array.isArray(v) && SA[k].items.some(it => it[0] === v[0])) out.acc[k] = [v[0], hx(v[1]) ? v[1].toLowerCase() : SA[k].items.find(it => it[0] === v[0])[2]];
     const ci = v => Number.isInteger(v) && v >= -2 && v <= 2 ? v : 0; out.ht = ci(raw.ht); out.hs = ci(raw.hs); out.bw = ci(raw.bw); out.bd = Number.isInteger(raw.bd) && raw.bd >= 0 && raw.bd <= 4 ? raw.bd : 0;
+    if (Number.isFinite(raw.heightM) && raw.heightM >= .8 && raw.heightM <= 2.3) {
+      out.heightM = raw.heightM;
+      out.ht = Mx(-2, Mn(2, Mr((LK.heightScale(out) - 1) / .04)));
+    }
     out.fs = Number.isInteger(raw.fs) && raw.fs >= 0 && raw.fs < AM.style.faceShape.length ? raw.fs : 1; out.ns = Number.isInteger(raw.ns) && raw.ns >= 0 && raw.ns < AM.style.noseShape.length ? raw.ns : 1;
     for (const k of COLORS) { const x = raw.colors?.[k] ?? (raw.preset && base.id === raw.preset ? base.colors?.[k] : null); if (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)) out.colors[k] = x.toLowerCase(); }
     return out;
@@ -476,9 +480,9 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   const dispAcc = ins => { for (const m of ins.am) { m.removeFromParent(); m.geometry.dispose(); } ins.am = []; ins.ak = ''; };
   function dressInst(ins, p) {
     // 체형 bw: 키는 그대로 두고 몸 너비만(대표 BMI 비의 제곱근, public/avatar/look.js WIDTH). 거리 시민도 같은 표로 넓힌다
-    const k = 1 + .04 * (p.ht | 0), hk = 1 + .07 * (p.hs | 0), wk = WIDTH[(p.bw | 0) + 2] || 1;
+    const k = LK.heightScale(p), hk = 1 + .07 * (p.hs | 0), wk = WIDTH[(p.bw | 0) + 2] || 1;
     ins.w.scale.set(ins.sc0 * k * wk, ins.sc0 * k, ins.sc0 * k * wk); ins.w.position.y = ins.wy = -ins.minY * ins.sc0 * k;
-    ins.sh.forEach((e, i) => { e[1] = ins.sh0[i][1].clone(); if (e[0].name === AVC[23]) e[1].multiplyScalar(hk); e[0].scale.copy(e[1]); });
+    ins.sh.forEach((e, i) => { e[1] = ins.sh0[i][1].clone(); if (p.heightM) e[1].setScalar(1); if (e[0].name === AVC[23]) e[1].multiplyScalar(hk); e[0].scale.copy(e[1]); });
     const fk = (p.fs ?? 1) + '|' + (p.ns ?? 1);
     if (ins.fsk !== fk && ins.sp) {
       ins.fsk = fk;
@@ -572,10 +576,17 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     const pb = PB.map(n => byN.get(n)), ankles = bindAnkles(pb);
     const sh = []; model.traverse(o => { if (!o.isMesh) for (const [re, v] of PRULES) if (re.test(o.name)) { sh.push([o, v]); break; } });
     for (const [b, v] of sh) b.scale.copy(v);
-    if (!meas.has(p.body)) { model.updateMatrixWorld(true); const b = await sliceG(measG(model)); meas.set(p.body, [b.max.y - b.min.y, b.min.y]); }
+    // 시민의 키는 외형별로 실비율 뼈에서 잰다. 깃든 몸도 같은 기준을 써야 키가 바뀌지 않는다.
+    const measureKey = p.heightM ? PARTS.map(k => p[k]).join('|') : p.body;
+    if (!meas.has(measureKey)) {
+      if (p.heightM) for (const [b] of sh) b.scale.setScalar(1);
+      model.updateMatrixWorld(true);
+      const b = await sliceG(measG(model));
+      meas.set(measureKey, [b.max.y - b.min.y, b.min.y]);
+    }
     await gap();
     // 키: 사이즈코리아 8차 20~30대 평균(남 1.74 m, 여 1.61 m, 반올림 추정). 키 옵션 ht는 단계마다 4%
-    const [ht, minY] = meas.get(p.body), sc = (p.body === 'f' ? 1.61 : 1.74) / Mx(.8, ht), w = Object.assign(new THREE.Group(), { name: AVC[8] });
+    const [ht, minY] = meas.get(measureKey), sc = LK.baseHeight(p.body) / Mx(.8, ht), w = Object.assign(new THREE.Group(), { name: AVC[8] });
     w.scale.setScalar(sc); w.position.set(0, -minY * sc, 0); w.add(model);
     const mx = new THREE.AnimationMixer(model), ac = {};
     for (const [k, n] of Object.entries(clipN)) {
@@ -583,7 +594,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
       const a = mx.clipAction(cl); if (k === AVC[24]) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else if (reT(6, k)) a.setLoop(THREE.LoopOnce, 1);
       ac[k] = a;
     }
-    return { sc0: sc, minY, hx, chb, cb, sh0: sh.map(([b, v]) => [b, v.clone()]), ak: '', am: [], pb, ankles, wy: w.position.y, p: { body: p.body, head: p.head, top: p.top, legs: p.legs, feet: p.feet, hair: hId }, hId: p.head, sp, hb, sh, w, m: model, mx, ac, pc, cl: null, fk: '', fm: null, lk: '' };
+    return { realBody: !!p.heightM, sc0: sc, minY, hx, chb, cb, sh0: sh.map(([b, v]) => [b, v.clone()]), ak: '', am: [], pb, ankles, wy: w.position.y, p: { body: p.body, head: p.head, top: p.top, legs: p.legs, feet: p.feet, hair: hId }, hId: p.head, sp, hb, sh, w, m: model, mx, ac, pc, cl: null, fk: '', fm: null, lk: '' };
   }
 
   function paintInst(ins, p) {
@@ -617,7 +628,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   async function wear(p) {
     const gen = ++lGen; status = 'loading';
     try {
-      const reuse = act && sameP(act.p, p), ins = reuse ? act : await buildInst(p);
+      const reuse = act && act.realBody === !!p.heightM && sameP(act.p, p), ins = reuse ? act : await buildInst(p);
       if (!reuse) {
         // 얼굴형 다듬기는 미리 잘게 나눠 만들어 캐시에 넣고(dressInst가 같은 열쇠로 꺼내 씀), 옷 입히기와 색칠은 따로 쉬어 가며
         const fs = p.fs ?? 1, ns = p.ns ?? 1;
@@ -791,7 +802,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
       }
     } else if (tab === 'body') {
       chips(AU.body, [...bodies].map(([id, b]) => [id, lbl({ ...b, id })]), draft.body, v => v !== draft.body && setD({ body: v, ...fB(), colors: dc }));
-      for (const [k, l] of S.shapeLabel) chips(l, S.shapeOpt.map((n, i) => [i - 2, n]), draft[k] | 0, v => setD({ ...draft, [k]: v }));
+      for (const [k, l] of S.shapeLabel) chips(l, S.shapeOpt.map((n, i) => [i - 2, n]), draft[k] | 0, v => setD({ ...draft, [k]: v, ...(k === 'ht' && { heightM: null }) }));
       chips(S.buildLabel[0], S.buildLabel[1].map((n, i) => [i - 2, n]), draft.bw | 0, v => setD({ ...draft, bw: v }));
     }
   }
@@ -900,7 +911,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     }
     pa.needsUpdate = true; if (ins.ft) ins.ft.dirty = 1;
   }
-  // 두 번째 몸: 플레이어와 같은 부품, 같은 툰 셰이더, 같은 얼굴 텍스처로 만든다(분신 NPC 등). 그림자와 덧동작은 빼서 가볍게.
+  // 두 번째 몸: 플레이어와 같은 부품, 같은 툰 셰이더, 같은 얼굴 텍스처로 만든다(분신 NPC 등). 거리 시민은 플레이어의 절차 모션도 공유한다.
   // raw를 안 주면 저장된 내 꾸미기(빙의 중이어도 내 원래 모습)
   // 클립의 제 속도(디딘 발이 뒤로 밀리는 속도, 키 1.74/1.61 m 기준으로 잰 값): 남 걷기 1.34, 달리기 3.02, 여 걷기 .97, 달리기 2.23 m/s.
   // 재생 속도 = 실제 속도 / 제 속도라야 발이 미끄러지지 않는다. 너무 빠르거나 느리면 보폭을 바꾸는 게 맞으므로 범위를 둔다
@@ -918,10 +929,14 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     return {
       obj: ins.w, profile: p, key: JSON.stringify(p),
       // spd m/s: 0 서기, 걷기 0.1~2.6, 그 위는 뛰기. cl로 동작(Wave 등)을 직접 고를 수도 있다
-      step(dt, spd = 0, cl) {
-        const run = spd > 2.6, k = cl || (run ? AVC[27] : spd > .1 ? AVC[26] : AVC[25]);
-        playClip(ins, k, cl ? 1 : run ? clipRate(ins, spd, 1) : spd > .1 ? clipRate(ins, spd, 0) : 1);
-        ins.mx.update(dt); for (const [bn, v] of ins.sh) bn.scale.copy(v);
+      step(dt, spd = 0, cl, citizen) {
+        if (cl === 'Wave') cl = AVC[28];
+        if (citizen) stepCitizenMotion(THREE, ins, dt, spd, cl, citizen);
+        else {
+          const run = spd > 2.6, k = cl || (run ? AVC[27] : spd > .1 ? AVC[26] : AVC[25]);
+          playClip(ins, k, cl ? 1 : run ? clipRate(ins, spd, 1) : spd > .1 ? clipRate(ins, spd, 0) : 1);
+          ins.mx.update(dt); for (const [bn, v] of ins.sh) bn.scale.copy(v);
+        }
         blinkI(ins, b, dt); if (ins.ft?.dirty && ins.ftOn) drawFT(ins);
       },
       dispose() { live.delete(ins); dispInst(ins); },
