@@ -134,7 +134,9 @@ p.lead{font-size:18px;color:var(--ink2)}
 #street [lang=ko]{word-break:keep-all;overflow-wrap:anywhere}
 #street h3{margin-top:24px}
 #street p{margin:6px 0;color:var(--ink2)}
-#street figure{margin:0}
+#street figure{margin:0;scroll-margin-top:72px}
+#street figure a{display:block;cursor:zoom-in}
+#street .tower-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #street figure img{display:block;width:100%;height:auto;border-radius:12px}
 #street figcaption{margin-top:8px;color:var(--ink2)}
 #street details{grid-column:1/-1;border-block:1px solid var(--line);padding:14px 0}
@@ -297,6 +299,17 @@ footer p{margin:6px 0}
       <img src="img/wangsimni.png" width="960" height="540" loading="lazy" alt="The curved glass roof of Wangsimni Station">
       <figcaption><strong lang="ko">왕십리역의 유리 아치</strong><p lang="ko">건물 외관과 크기는 추정했고, 선로가 끊긴 곳은 양 끝의 위치와 방향을 바탕으로 세 가닥을 이었습니다.</p><p>The facade and dimensions are approximate. Three missing track sections follow curves estimated from the ends of the existing rails.</p></figcaption>
     </figure>
+    <figure id="yongsan-station">
+      <a href="img/yongsan-station.webp"><img src="img/yongsan-station.webp" width="960" height="540" loading="lazy" alt="Tracks entering Yongsan Station beneath a curved glass roof"></a>
+      <figcaption><strong lang="ko">용산역 아래 선로 17개</strong><p lang="ko">왼쪽에서 둥근 유리 지붕 아래로 이어지는 선로를 따라가 보세요. 지도에서 끊긴 14개 구간은 선로 양 끝의 방향을 바탕으로 이었습니다. 역사 외관과 크기는 추정했습니다.</p><strong>17 tracks beneath Yongsan Station</strong><p>Follow the rails beneath the curved glass roof. We filled 14 gaps in the map using the direction of the tracks at each end. The station’s facade and dimensions are approximate.</p></figcaption>
+    </figure>
+    <figure id="namsan-tower">
+      <div class="tower-pair">
+        <a href="img/tower-glass.webp"><img src="img/tower-glass.webp" width="663" height="663" loading="lazy" alt="Five bands of blue glass around the N Seoul Tower observatory"></a>
+        <a href="img/tower-mast.webp"><img src="img/tower-mast.webp" width="663" height="663" loading="lazy" alt="Red and white lattice mast with three antenna platforms"></a>
+      </div>
+      <figcaption><strong lang="ko">남산타워 전망대에서 안테나까지</strong><p lang="ko">전망대를 두른 유리창 다섯 줄 위로 붉고 흰 철탑이 솟아 있습니다. 오른쪽 사진을 열어 세 층의 발판에 붙인 안테나를 찾아보세요. 세부 치수는 추정했습니다.</p><strong>N Seoul Tower up close</strong><p>Above five bands of glass, a red and white lattice mast rises over the observation deck. Open the image on the right to see the antennas on three platforms. The dimensions of these details are approximate.</p></figcaption>
+    </figure>
     <figure id="city-bus">
       <img src="img/city-bus.png" width="1600" height="900" loading="lazy" alt="A blue Seoul city bus with a route display">
       <figcaption><strong lang="ko">간선버스 150번</strong><p lang="ko">블렌더로 제작한 시내버스를 게임 렌더러로 따로 촬영했습니다. 앞문 옆의 노선 번호와 지붕 위 냉방 장치를 살펴보세요.</p><p>A studio view of the Blender city bus in the game renderer. Look for the route number beside the front door and the air conditioning units on the roof.</p></figcaption>
@@ -308,6 +321,10 @@ footer p{margin:6px 0}
     <figure id="gwanak-view">
       <img src="img/gwanak-view.png" width="940" height="480" loading="lazy" alt="A ridge on Gwanaksan behind the skyline">
       <figcaption><strong lang="ko">미세먼지가 있는 날의 관악산</strong><p lang="ko">정상에서 약 5.8km 떨어진 곳에서 정오에 확대한 게임 화면입니다. 미세먼지 농도 표시는 유지하고, 능선이 보이도록 화면에 씌우는 회색을 줄였습니다.</p><p>This zoomed game view looks toward Gwanaksan at noon from about 5.8 km away. The ridge stays visible through lighter haze. The air quality reading is unchanged.</p></figcaption>
+    </figure>
+    <figure id="city-night">
+      <a href="img/city-night.webp"><img src="img/city-night.webp" width="940" height="480" loading="lazy" alt="Warm and cool office windows above bright ground-floor shops in Seoul"></a>
+      <figcaption><strong lang="ko">해가 진 뒤의 서울</strong><p lang="ko">밤이 되면 상점은 환해도 위층 사무실은 듬성듬성 불이 켜집니다. 같은 집의 창문은 비슷한 빛을 띠도록 했습니다. 불빛은 게임에서 연출한 것으로 실제 재실 여부를 알려주지는 않습니다.</p><strong>Seoul after dark</strong><p>At night, shopfronts stay bright while only a few offices upstairs are lit. Windows in the same apartment tend to share a tint. The game simulates these lights. They do not indicate who is actually at home.</p></figcaption>
     </figure>
     <figure id="avatar-before">
       <img src="img/avatar-before.png" width="880" height="550" loading="lazy" alt="Four adult avatars with the earlier enlarged heads">
@@ -327,6 +344,11 @@ footer p{margin:6px 0}
     </figure>
     <details>
       <summary>What the tests show / <span lang="ko">검증 결과와 재현 방법</span></summary>
+      <p lang="ko">용산역 검사는 출구 세 곳의 통행과 일반 모드, 저사양 모드에서 선로 17개가 이어지는지 확인합니다. 남산타워 검사는 전망창과 안테나의 배치를, 야간 조명 검사는 건물 용도에 따른 점등 비율과 같은 집 창문의 색을 확인합니다.</p><p>The station tests check access at three exits and count 17 tracks in both standard and low graphics modes. The tower test checks the positions of windows and antennas. The lighting test samples how often windows light up by building use and compares tints within an apartment.</p>
+      <div class="commands"><code>node tests/yongsan-station.mjs
+node tests/yongsan-railways.mjs
+node tests/namsan-tower.mjs
+node tests/r11-night-windows.mjs</code></div>
       <p>With Playwright and Chromium installed, run <code>npm run critic:motion</code> to render five poses at fixed times. The test checks when phones are visible. Inspect finger contact by eye.</p>
       <p lang="ko">Playwright와 Chromium을 설치하고 <code>npm run critic:motion</code>을 실행하면 같은 시점의 다섯 장면을 볼 수 있습니다. 휴대폰이 나타났다 사라지는 시점은 자동으로 검사하고, 손가락이 화면에 닿는 위치는 눈으로 확인합니다.</p>
       <p>In the same 509 km of simulated expressways and ramps, flagged height steps fell from 11 to 0. Steep samples fell from 9.13 to 8.38 per km. The audit checks nearby, aligned endpoints for differences of 0.4 to 5 m. It cannot establish the actual height of a bridge.</p>
