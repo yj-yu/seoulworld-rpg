@@ -3,7 +3,7 @@ import * as THREE from '../three-ns.js';
 import { FleetSpecs, FLEET_ORDER, setFleetSpecs } from './specs.js';
 import { wheelRig } from './wheels.js';
 import { steerRoad } from './handling.js';
-import { fleetBrake } from './exterior.js';
+import { fleetBrake, fleetNight } from './exterior.js';
 import * as FleetModels from './models.js';
 import { createPlane, createHeli, createParachute, updateAircraft } from './aircraft.js';
 import { disposeObject3D } from '../zero-hitch.js';
@@ -24,25 +24,51 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
   damage.onRepair = () => selectVehicle(currentId, true);
   st.car.onHit = (imp, nx, nz) => { if (!isAir(currentId)) damage.hit(imp, nx, nz); };
   const isAir = id => { const k = FleetSpecs[id]?.kind; return k === 'plane' || k === 'heli'; };
-  // 전조등 (2026-12-10): 차 앞 좌우 대칭 두 렌즈 발광 + 도로 앞쪽에 가산 혼합 빛 웅덩이(조명 개수를 늘리지 않아 셰이더 재컴파일,추가 광원 비용 없음).
+  // 두 하향등과 후미등의 노면 반사를 한 번에 그린다. 우측 갓길 쪽을 조금 더 멀리 비추고 가장자리를 서서히 감쇠한다.
   const LAMP_N = { night: 1, sunset: .7, morning: .15, noon: 0 };
-  const poolMat = new THREE.MeshBasicMaterial({ color: 0x6a5c48, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4 });
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 24).scale(3.4, 8, 1).rotateX(-PI / 2), poolMat);
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff6e8 });
-  const lampGeo = new THREE.SphereGeometry(.09, 10, 6).scale(1.6, .55, .4), lamps = [new THREE.Mesh(lampGeo, lampMat), new THREE.Mesh(lampGeo, lampMat)];
-  pool.renderOrder = 2; pool.visible = false; root.add(pool, ...lamps);
-  lamps.forEach(l => { l.visible = false; });
-  let lampOk = false;
+  const gap = { value: 0 }, nose = { value: 0 };
+  const poolMat = new THREE.ShaderMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    uniforms: { night: fleetNight, brake: fleetBrake, gap, nose },
+    vertexShader: `varying vec2 road; uniform float nose;
+      void main(){
+        road=vec2(position.x,-position.z+sign(position.z)*nose);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `varying vec2 road;
+      uniform float night,gap,brake;
+      void main(){
+        float x=road.x,d=road.y,w=.47+d*.29;
+        if(d<0.){
+          float tail=(1.-smoothstep(.0,.39-.2*d,abs(abs(x)-gap)))*smoothstep(0.,.72,-d)*(1.-smoothstep(.65,4.,-d));
+          gl_FragColor=vec4(1.,.045,.025,night*(.075+.20*brake)*tail);
+          return;
+        }
+        vec2 t=abs(vec2(x-gap,x+gap))/w;
+        vec2 beam=1.-smoothstep(vec2(.04),vec2(1.),t);
+        float reach=d-clamp(x,-1.,2.)*1.25;
+        float light=dot(beam,vec2(.52))*smoothstep(.12,2.6,d)*(1.-smoothstep(3.,23.,reach));
+        gl_FragColor=vec4(.91,.96,1.,night*.33*light);
+      }`
+  });
+  // 앞은 사다리꼴, 뒤는 짧은 띠로 한정해 모바일에서 불필요한 투명 픽셀을 줄인다.
+  const beams = new THREE.BufferGeometry(), vertices = new THREE.Float32BufferAttribute(new Float32Array(24), 3);
+  beams.setAttribute('position', vertices);
+  beams.setIndex([0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7]);
+  const pool = new THREE.Mesh(beams, poolMat);
+  pool.renderOrder = 2; pool.visible = false; root.add(pool);
   function placeLamps(id) {
-    // selectVehicle가 넘기는 id는 늘 사양에 있다(없으면 기본 차로 바꾼 뒤)
-    const sp = FleetSpecs[id], hl = sp.length * .5, hw = sp.width * .5, ly = Math.min(.82, sp.height * .44);
-    lampOk = !isAir(id);
-    pool.position.set(0, .09, -hl - 8.2);
-    lamps.forEach((l, i) => { l.position.set((i ? 1 : -1) * Math.max(.3, hw * .72), ly, -hl - .02); });
+    gap.value = FleetSpecs[id].kind === 'moto' ? .1 : FleetSpecs[id].width * .36;
+    const l = nose.value = FleetSpecs[id].length * .5;
+    vertices.array.set([-9,0,-l-26, 9,0,-l-26, -1.6,0,-l, 1.6,0,-l, -2,0,l, 2,0,l, -2.3,0,l+4, 2.3,0,l+4]);
+    vertices.needsUpdate = true;
+    beams.computeBoundingSphere();
+    pool.visible = false;
+    fleetNight.value = fleetBrake.value = 0;
   }
   function updateLamps() {
-    const n = st.mode === 'drive' && lampOk && !st.car.wrecked ? LAMP_N[globalThis.__game?.env?.tod] ?? 0 : 0;
-    poolMat.opacity = n * .55; pool.visible = n > .1; lamps.forEach(l => { l.visible = n > .5; });
+    fleetNight.value = st.mode === 'drive' && !isAir(currentId) && !st.car.wrecked ? LAMP_N[globalThis.__game?.env?.tod] ?? 0 : 0;
+    pool.visible = fleetNight.value > .1;
   }
   const garageEl = D.getElementById(FC[15]);
   const renderGarage = () => garageEl?.querySelectorAll(FC[17]).forEach(b => b.classList.toggle('active', b.dataset.veh === currentId));
@@ -162,8 +188,14 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     velVec.set(mx * c.speed, c.vy || 0, mz * c.speed);
     const damp = min(1, dt * 11), lean = spec.kind === 'moto' ? clamp(-c.steer * (c.speed / 24) * .65, -.45, .45) : clamp(-c.steer * min(1, spd / 34) * .055 - c.drift * .08, -.09, .09);
     const loadPitch = manual && spd > 1 ? (acc * .019 - brk * .036) * min(1, spd / 4) : 0;
-    c.pitch += (atan2(hF - hB, halfL * 2) + loadPitch - c.pitch) * damp;
-    c.roll += (atan2(hR - hL, halfW * 2) + lean - c.roll) * damp;
+    const slopePitch = atan2(hF - hB, halfL * 2), slopeRoll = atan2(hR - hL, halfW * 2);
+    c.pitch += (slopePitch + loadPitch - c.pitch) * damp;
+    c.roll += (slopeRoll + lean - c.roll) * damp;
+    if (pool.visible) {
+      // 차체가 가감속으로 기울어도 조사면은 노면의 경사를 따른다.
+      pool.rotation.set(slopePitch - c.pitch, 0, slopeRoll - c.roll);
+      pool.position.y = .015;
+    }
     root.position.copy(c.pos); root.rotation.set(0, 0, 0); root.rotateY(c.yaw); root.rotateX(c.pitch); root.rotateZ(c.roll);
     if (currentId === FC[8] && activeModel) FleetModels.thrust(activeModel, boost && spd > 8 ? min(1, spd / 45) : 0, boost && acc, dt);
   }
@@ -209,6 +241,6 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     get paraOpen() { return paraOpen; }, get garageOpen() { return garageOpen; }, get sirenOn() { return sirenOn; },
     model: id => (FleetSpecs[id] ? id === FC[5] ? createPlane() : id === FC[6] ? createHeli() : FleetModels.create(id) : null),
     selectVehicle, toggleGarage, toggleSiren, deployParachute, stowParachute, updateParachuteMotion, update,
-    dispose() { scene.remove(root); damage.dispose(); lampGeo.dispose(); lampMat.dispose(); poolMat.dispose(); pool.geometry.dispose(); disposeObject3D(root); paraMesh?.removeFromParent(); disposeObject3D(paraMesh); },
+    dispose() { scene.remove(root); damage.dispose(); poolMat.dispose(); disposeObject3D(root); paraMesh?.removeFromParent(); disposeObject3D(paraMesh); },
   };
 }
