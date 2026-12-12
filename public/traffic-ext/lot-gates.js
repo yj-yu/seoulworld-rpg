@@ -46,9 +46,9 @@ export const SHARE_MK = [0.03, 0.03, 0.03, 0.03, 0.03, 0.05, 0.1, 0.25, 0.5, 0.8
 // fuel stations (estimated): busiest 07 to 09 and 17 to 20, open but quiet at night; filling 50 to 130 s, gap 40 s to 2.5 min at share 1
 export const LINE_W = 0.1, LINE_UP = 0.05, LINE_COL = [0.83, 0.83, 0.79], STALL_LEN = 5;
 export const GAP_BACK = 30, GAP_MIN = 14, GAP_WAIT = 6, LANE_LAT = 2.2;
-export const FUEL_R = 180, FUEL_N = 3, FUEL_DWELL = [50, 130], FUEL_GAP = [40, 150], FUEL_LEAD = 12;
+export const FUEL_R = 180, FUEL_N = 3, FUEL_DWELL = [50, 130], FUEL_GAP = [40, 150], FUEL_LEAD = 12, FUEL_BACK = 320, FUEL_FWD = 140;
 export const SHARE_FU = [0.1, 0.06, 0.05, 0.05, 0.08, 0.2, 0.45, 0.8, 0.9, 0.7, 0.6, 0.6, 0.65, 0.6, 0.6, 0.65, 0.75, 0.9, 1, 0.8, 0.55, 0.35, 0.25, 0.15];
-const V_ROAD = 9, V_TURN = 4, V_LOT = 3.5, V_REV = 1.3, ACC = 2;
+const V_ROAD = 9, V_TURN = 4, V_LOT = 3.5, V_REV = 1.3, ACC = 2, BEND_A = 0.5;
 const rh = (a, b, c = 0) => { const s = Msin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return s - Mfloor(s); };
 export const shareAt = (kind, h) => { const T = kind === 'market' ? SHARE_MK : kind === 'fuel' ? SHARE_FU : SHARE_ST, a = ((h % 24) + 24) % 24, i = Mfloor(a), f = a - i; return T[i] * (1 - f) + T[(i + 1) % 24] * f; };
 
@@ -70,15 +70,25 @@ export function fuelLot(st) {
 // model coordinates of a world point
 const toModel = (L, x, z) => { const dx = x - L.st.x, dz = z - L.st.z; return [dx * L.fz - dz * L.fx, dx * L.fx + dz * L.fz]; };
 // trace the kerb lane through the forecourt front: lane points upstream (model z < -hl - FUEL_LEAD) and downstream (> hl + FUEL_LEAD)
+// V61: FUEL_BACK m upstream (was 140, which left no start out of view or START_FAR away with the player looking at the forecourt), and
+// traced again every FUEL_RETRACE s while the upstream part is short (the roads around were still loading), keeping the longer trace
+export const FUEL_RETRACE = 10;
+const lineLen = P => { let t = 0; for (let i = 1; i < P.length; i++) t += Mhypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return t; };
 export function traceFuel(L, ctx) {
-  const P = ctx.kerbLane?.(...L.M(L.hd + 2, 0), L.st.yaw, 140, 140);
+  const P = ctx.kerbLane?.(...L.M(L.hd + 2, 0), L.st.yaw, FUEL_BACK, FUEL_FWD);
   if (!P) return false;
   const m = P.map(([x, z]) => toModel(L, x, z));
-  // the lane is on the road side (model x beyond the forecourt front) and runs along +z
-  const i0 = m.findIndex(([, c]) => c > -L.hl - FUEL_LEAD) - 1, i1 = m.findIndex(([, c]) => c > L.hl + FUEL_LEAD);
-  if (i0 < 4 || i1 < 0 || P.length - i1 < 5) return false;
+  // the lane is on the road side (model x beyond the forecourt front) and runs along +z; from the point nearest the forecourt middle back
+  // to the last point FUEL_LEAD m before its upstream end and on to the first one FUEL_LEAD m past its downstream end (a trace round a
+  // corner upstream can come back within the forecourt's z range on the side road)
+  let ic = -1; for (let i = 0; i < m.length; i++) if (m[i][0] > L.hd + 0.5 && m[i][0] < L.hd + 25 && (ic < 0 || Math.abs(m[i][1]) < Math.abs(m[ic][1]))) ic = i;
+  if (ic < 0) return false;
+  let i0 = ic, i1 = ic; while (i0 > 0 && m[i0][1] > -L.hl - FUEL_LEAD) i0--; while (i1 < m.length - 1 && m[i1][1] <= L.hl + FUEL_LEAD) i1++;
+  if (i0 < 4 || m[i0][1] > -L.hl - FUEL_LEAD || m[i1][1] <= L.hl + FUEL_LEAD || P.length - i1 < 5) return false;
   if (!m.slice(i0, i1 + 1).every(([a]) => a > L.hd + 0.5 && a < L.hd + 25)) return false;
-  L.wIn = P.slice(0, i0 + 1); L.wOut = P.slice(i1);
+  const wIn = P.slice(0, i0 + 1), n = lineLen(wIn);
+  if (L.wIn && n <= L.wInLen) return false;
+  L.wIn = wIn; L.wOut = P.slice(i1); L.wInLen = n; L.short = n < FUEL_BACK - L.hl - FUEL_LEAD - 30;
   return true;
 }
 // round the corners of a polyline (points rc m either side of each corner), then Chaikin-smooth it; [x, z, road flag]
@@ -108,6 +118,13 @@ export function wayIn(L, st) {
     const w = [piece([...L.wIn.map(([x, z]) => [x, z, 1]), [...L.M(st.mx, -L.hl + 1.5), 0], [...L.M(st.mx, st.mz), 0]], false, 5)];
     let bd = Infinity; const [lx, lz] = L.wIn.at(-1), P = w[0].P;
     for (let i = 0; i < P.length; i++) { const d = Mhypot(P[i][0] - lx, P[i][1] - lz); if (d < bd) { bd = d; w.sLane = w[0].S[i]; } }
+    // V61 bends of the traced lane before the turn in (a corner the trace went round): the heading turns over BEND_A within 8 m
+    const S = w[0].S, dir = i => Matan2(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]); w.bends = [];
+    for (let i = 0, j = 0; i + 1 < P.length && S[i] < w.sLane - 15; i++) {
+      while (j + 1 < P.length - 1 && S[j] < S[i] + 8) j++;
+      let da = Math.abs(dir(j) - dir(i)); if (da > Math.PI) da = 2 * Math.PI - da;
+      if (da > BEND_A && !(w.bends.at(-1) > S[i] - 8)) w.bends.push(S[i] + 4);
+    }
     return w;
   }
   const lane = L.wIn.map(([x, z]) => [x, z, 1]), w = [piece([...lane, A(L, 0), A(L, 2), A(L, st.d - 5.5), A(L, st.d, st.sd * 1), [st.x, st.z, 0]], false, 3.5)];
@@ -263,7 +280,7 @@ export function createLotGates(data, opts = {}) {
     for (const Lr of lots.values()) {
       const lot = Lr.lot, sh = Mmax(SHARE_MIN, shareAt(lot.kind, hour)), f = lot.through;
       // a fuel lot traces its kerb lanes once the roads are there (every 5 s until it has them)
-      if (f && !lot.wIn && now - lot.tr > 5) { lot.tr = now; traceFuel(lot, ctx); }
+      if (f && (!lot.wIn && now - lot.tr > 5 || lot.short && now - lot.tr > FUEL_RETRACE)) { lot.tr = now; traceFuel(lot, ctx); }
       for (const a of Lr.A) {
         if (a.st === 'away') {
           if (now < a.next || !a.im || busy(Lr)) continue;
@@ -285,6 +302,8 @@ export function createLotGates(data, opts = {}) {
         // speed: on the lane V_ROAD, slowing to V_TURN over the 20 m before the turn in; V_LOT in the lot, V_REV backing; brake to each piece end
         const turnIn = a.st === 'in' ? a.way.sLane - a.s : Infinity, vmax = w.rev ? V_REV : p[3] > 0.5 && turnIn > 0 ? Mmin(V_ROAD, V_TURN + Mmax(0, turnIn - 5) * 0.35) : a.st === 'out' && p[3] > 0.5 ? V_ROAD : V_LOT;
         let vt = a.st === 'in' || k < a.way.length - 1 ? Mmin(vmax, Msqrt(2 * ACC * Mmax(0, rest)) + 0.3) : vmax;
+        // V61 round a bend of the lane (a fuel trace round a corner) at V_TURN, slowing over the metres before it as before the turn in
+        if (a.st === 'in' && a.way.bends) for (const b of a.way.bends) if (b - a.s > -6) { vt = Mmin(vt, V_TURN + Mmax(0, b - 5 - a.s) * 0.35); break; }
         // a departure waits at the gate for a gap in the traffic; on the lane a mover holds behind traffic
         // gateWaits and held count frames (as V56); gateS, heldS the seconds and gateN the departures that had to stop at the gate
         if (a.st === 'out' && a.s < a.way.sGate - 2 && a.s + 6 + a.v * a.v / (2 * ACC) >= a.way.sGate - 2 && !laneClear(a, ctx)) { vt = Mmin(vt, Mmax(0, (a.way.sGate - 4 - a.s) * 0.8)); stats.gateWaits++; stats.gateS += dt; if (!a.gw) stats.gateN++; a.gw = (a.gw || 0) + dt; }

@@ -8,6 +8,8 @@
 // THREE here is src/three-ns.js (picked exports): a BufferAttribute flagged as instanced is the same thing to the renderer
 const iba = (T, a, n) => { if (T.InstancedBufferAttribute) return new T.InstancedBufferAttribute(a, n); const b = new T.BufferAttribute(a, n); b.isInstancedBufferAttribute = true; b.meshPerAttribute = 1; return b; };
 const { hypot, sin, cos, floor, min, max, PI } = Math;
+// [BLDG-A] V61 ground difference over the forecourt corners and middle: a new forecourt drawn up to NEW_SLOPE m, a drawn one kept up to KEEP_SLOPE m
+export const NEW_SLOPE = 1.6, KEEP_SLOPE = 2.4;
 
 // 상자(가운데 x, 바닥 y, 가운데 z, 크기, 색, 부분)
 function box(G, x, y, z, sx, sy, sz, col, part) {
@@ -118,14 +120,19 @@ export function createFuelStations({ THREE, scene, assetUrl, url = 'data/fuel-st
     if (tSel <= 0 || hypot(P.x - lx, P.z - lz) > 40) {
       tSel = 1; lx = P.x; lz = P.z; const cand = [];
       for (let a = floor(P.x / 1000) - 2; a <= floor(P.x / 1000) + 2; a++) for (let b = floor(P.z / 1000) - 2; b <= floor(P.z / 1000) + 2; b++) for (const i of grid.get(a + ',' + b) || []) { const d = hypot(data.s[i * D] - P.x, data.s[i * D + 1] - P.z); if (d < 1500) cand.push([d, i]); }
+      // [BLDG-A] V61 keep what is drawn (gpu-a shots-1213-q 1: the Dongdaegu canopy and pumps came and went between shots while its
+      //   moving cars stayed): a forecourt drawn now stays while a ground sample is missing for a moment (terrain tile reloading: its last
+      //   height kept) and up to KEEP_SLOPE m of ground difference; a new one still needs every sample and NEW_SLOPE m
+      const was = new Map(near.map(([, i, y]) => [i, y]));
       cand.sort((p, q) => p[0] - q[0]); near = [];
       for (const [d, i] of cand) {
         if (near.length >= NS) break;
         const s = data.s, x = s[i * D], z = s[i * D + 1], yaw = s[i * D + 2], fx = sin(yaw), fz = cos(yaw), kd = s[i * D + 6], hl = kd ? EV_HALF[kd][0] : 10 * s[i * D + 4], hd = kd ? EV_HALF[kd][1] : 7 * s[i * D + 5];
         // 네 귀와 가운데 땅 높이(모델 +x = (fz, -fx))
         const hs = [[0, 0], [hd, hl], [hd, -hl], [-hd, hl], [-hd, -hl]].map(([a, c]) => ground(x + fz * a + fx * c, z - fx * a + fz * c));
-        if (hs.some(h => h === null)) continue;
-        const lo = min(...hs), hi = max(...hs); if (hi - lo > 1.6) continue;
+        const y0 = was.get(i);
+        if (hs.some(h => h === null)) { if (y0 !== undefined) near.push([d, i, y0]); continue; }
+        const lo = min(...hs), hi = max(...hs); if (hi - lo > (y0 === undefined ? NEW_SLOPE : KEEP_SLOPE)) continue;
         near.push([d, i, hs.reduce((a, b) => a + b, 0) / 5]);
       }
     }
