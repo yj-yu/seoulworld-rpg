@@ -747,11 +747,13 @@ export async function createHome(G) {
   const css = D.createElement('style'); css.textContent = `#hm-fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .45s;z-index:60;display:flex;align-items:center;justify-content:center;color:#fff;font:600 28px system-ui}#hm-fade.on{opacity:1}
 #hm-menu{position:fixed;left:50%;bottom:128px;transform:translateX(-50%);display:none;gap:8px;z-index:40;padding:10px;border-radius:18px;background:#111827e0;box-shadow:0 10px 30px #0006;backdrop-filter:blur(8px)}#hm-menu.on{display:flex}
 #hm-menu button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:86px;padding:10px 8px;border:0;border-radius:12px;background:#ffffff14;color:#fff;font:600 13px system-ui;cursor:pointer}#hm-menu button:hover{background:#ffffff2e}#hm-menu button span{font-size:24px}#hm-menu button small{opacity:.65;font-weight:500}
-#hm-bar{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);width:220px;height:8px;border-radius:9px;background:#ffffff30;display:none;z-index:40;overflow:hidden}#hm-bar.on{display:block}#hm-bar i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#a78bfa);width:0}#hm-up{position:fixed;left:50%;bottom:178px;transform:translateX(-50%);display:none;z-index:41;padding:9px 18px;border:0;border-radius:20px;background:#111827e0;color:#fff;font:600 14px system-ui;cursor:pointer}#hm-up.on{display:block}`;
+#hm-action{position:fixed;bottom:calc(116px + var(--mb-b,0px));right:calc(12px + var(--mb-r,0px));width:132px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:41;pointer-events:none}
+#hm-bar{width:100%;height:8px;border-radius:9px;background:#ffffff30;display:none;z-index:40;overflow:hidden}#hm-bar.on{display:block}#hm-bar i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#a78bfa);width:0}#hm-up{pointer-events:auto;min-height:42px;display:none;z-index:41;padding:9px 18px;border:0;border-radius:20px;background:#111827e0;color:#fff;font:600 14px system-ui;cursor:pointer}#hm-up.on{display:block}`;
   D.head.appendChild(css);
   const menu = D.createElement('div'); menu.id = 'hm-menu'; D.body.appendChild(menu);
-  const bar = D.createElement('div'); bar.id = 'hm-bar'; bar.innerHTML = '<i></i>'; D.body.appendChild(bar);
-  const upB = D.createElement('button'); upB.id = 'hm-up'; upB.textContent = T.up; D.body.appendChild(upB);
+  const action = D.createElement('div'); action.id = 'hm-action'; D.body.appendChild(action);
+  const bar = D.createElement('div'); bar.id = 'hm-bar'; bar.innerHTML = '<i></i>';
+  const upB = D.createElement('button'); upB.id = 'hm-up'; upB.textContent = T.up; action.append(upB, bar);
   upB.addEventListener('click', e => { e.stopPropagation(); if (cur?.act) endAct(false); });
   let menuActs = null;
   menu.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) { e.stopPropagation(); pickAct(+b.dataset.i); } });

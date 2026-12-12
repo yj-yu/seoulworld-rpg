@@ -36,6 +36,8 @@ try {
         window.calls = []; window.leaks = 0;
         window.addEventListener('pointerdown', () => window.leaks++);
         const ui = window.ui = indoorUi({id,cls,active:()=>document.body.classList.contains(cls)});
+        if (home) document.body.insertAdjacentHTML('beforeend','<div id="hm-action" style="position:fixed;right:12px;width:132px;height:56px"></div>');
+        else document.getElementById('hm-action')?.remove();
         const actions = home ? ['🚪 밖으로 나가기','💡 불','👔 옷','📱 폰'] : ['🚪 Go outside','📱 Phone'];
         ui.draw('우리 집 11층', actions.map((t,i)=>[i?'':'x',t,()=>window.calls.push(i)]));
       }, {mobile,home,id});
@@ -58,12 +60,12 @@ try {
       assert.equal(await fold.getAttribute('aria-expanded'),'true');
       await click(bar.locator('[data-tool=reset]'));
       assert.deepEqual(await bar.boundingBox(),initial);
-      for (const [width,height] of [[844,390],[320,568],[480,300],[390,844]]) {
+      for (const [width,height] of [[390,682],[844,390],[320,568],[480,300],[390,844]]) {
         await page.setViewportSize({width,height});
         await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
         const b = await bar.boundingBox();
         assert.ok(b.x>=0 && b.y>=0 && b.x+b.width<=width && b.y+b.height<=height, JSON.stringify(b));
-        assert.deepEqual(await page.evaluate(()=>window.ui.critic(['#mb-stick'])),[]);
+        assert.deepEqual(await page.evaluate(()=>window.ui.critic(['#mb-stick','#hm-action'])),[]);
         assert.ok(await bar.evaluate(el=>[...el.querySelectorAll('button')].every(t=>{
           const r=t.getBoundingClientRect();
           return t.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

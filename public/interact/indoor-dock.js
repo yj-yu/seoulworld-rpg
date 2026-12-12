@@ -63,7 +63,14 @@ body.hm-in #hm-ui.mini,body.ci-inside #ci-ui.mini{display:flex;padding:3px;borde
       if (stick.right + 4 <= b.left + b.dx) x = stick.right + 4;
       else y = stick.top - b.h - 4;
     }
-    move(x, y, b);
+    // 앉기, 씻기 등 진행 중인 행동은 오른쪽 아래에 둔다. 조작판이 그 자리에 있으면 바로 위로 옮긴다.
+    const activity = bar.id === 'hm-ui' && doc.getElementById('hm-action');
+    const [left, top] = move(x, y, b);
+    if (activity) {
+      const bottom = b.top + b.dy + b.h;
+      const near = left + b.w > activity.getBoundingClientRect().left - 8 && top + b.h > bottom - 72;
+      activity.style.bottom = win.innerHeight - (near ? top - 8 : bottom) + 'px';
+    }
   }
   bar.addEventListener('pointerdown', e => {
     e.stopPropagation();
