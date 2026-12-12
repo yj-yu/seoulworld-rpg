@@ -1,0 +1,56 @@
+#mb-root.mb-driving { --rim: clamp(104px, min(35vw, 32vh), 136px); }
+#mb-root.mb-wheel-mode :is(#mb-stick, #mb-stickzone) { display: none; }
+body.ui-modal :is(#mb-wheel, #mb-drive-mode) { visibility: hidden; }
+#mb-wheel, #mb-drive-mode, .mb-pedal {
+  pointer-events: auto; touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#mb-wheel {
+  position: absolute; left: calc(12px + var(--mb-l)); bottom: calc(12px + var(--mb-b));
+  width: var(--rim); height: var(--rim); border-radius: 50%; background: #14213842;
+}
+#mb-wheel i {
+  display: block; position: absolute; inset: 0; border-radius: 50%; border: 12px solid #111c2ee0;
+  box-shadow: inset 0 0 0 2px #eeeeee99, 0 0 0 2px #cbd5e1b0, 0 4px 14px #0006;
+  pointer-events: none; transition: transform .18s ease-out;
+}
+#mb-wheel.held i { transition: none; border-color: #142438; box-shadow: inset 0 0 0 2px #66ddff, 0 0 0 2px #cbd5e1; }
+#mb-wheel i::before, #mb-wheel i::after { content: ''; position: absolute; left: 50%; transform: translateX(-50%); }
+#mb-wheel i::before { top: -13px; width: 7px; height: 14px; border-radius: 2px; background: #54e0ff; }
+#mb-wheel i::after { top: 30%; width: 40%; height: 40%; border-radius: 50%; background: #182637; box-shadow: inset 0 0 0 2px #9eacbe; }
+#mb-wheel b { position: absolute; left: 43%; width: 14%; height: 52%; top: 50%; background: linear-gradient(90deg, #64748b, #253245 30% 70%, #64748b); transform-origin: top; }
+#mb-wheel b:first-child { transform: rotate(84deg); }
+#mb-wheel b:last-child { transform: rotate(-84deg); }
+#mb-drive-mode, .mb-pedal {
+  background: #101b2de0; color: white; border: 1px solid #ffffff70; font: 700 11px system-ui;
+  padding: 0 2px; box-shadow: 0 4px 10px #0004;
+}
+#mb-drive-mode {
+  position: absolute; left: calc(98px + var(--mb-l)); bottom: calc(18px + var(--mb-b) + var(--rim));
+  min-width: 50px; height: 40px; border-radius: 22px;
+}
+#mb-root.mb-wheel-mode #mb-actions {
+  right: calc(8px + var(--mb-r)); bottom: calc(12px + var(--mb-b));
+  display: grid; grid-template-columns: 56px 60px 52px; grid-template-rows: 46px clamp(62px,20vh,80px);
+  gap: 8px; place-items: center; width: auto; height: auto; transform: none;
+}
+#mb-root.mb-wheel-mode #mb-actions > .mb-act-btn { position: static; width: 46px; height: 46px; }
+#mb-root.mb-wheel-mode #mb-btn-car { grid-column: 3; grid-row: 1; }
+#mb-root.mb-wheel-mode #mb-actions #mb-btn-jump { width: 56px; height: 56px; background: #101b2dc9; }
+#mb-root.mb-wheel-mode #mb-btn-jump small { font-size: 8px; }
+.mb-pedal {
+  width: 100%; height: 100%; border-radius: 14px; border: 2px solid var(--pedal);
+  background: linear-gradient(180deg,#16283bde,#0c1625ed); overflow-wrap: anywhere;
+}
+.mb-pedal::before { content: ''; display: block; margin: 0 auto 5px; width: 62%; height: 21px; background: repeating-linear-gradient(#d1dded8c 0 2px, transparent 2px 6px); }
+#mb-brake { --pedal: #ff9685; }
+#mb-gas { --pedal: #60efcf; }
+.mb-pedal.held { background: var(--pedal); color: #101b2d; transform: scale(.94); }
+.mb-pedal.held::before { filter: brightness(.25); }
+@media (max-height: 345px) {
+  body.mb-land #mb-root.mb-driving #mb-ctx { display: grid; grid-template-columns: repeat(2,46px); right: calc(198px + var(--mb-r)); }
+}
+@media (max-width: 350px) {
+  #mb-drive-mode { bottom: calc(150px + var(--mb-b)); }
+  #mb-wheel { left: calc(6px + var(--mb-l)); }
+  #mb-root.mb-wheel-mode #mb-actions { gap: 5px; }
+}

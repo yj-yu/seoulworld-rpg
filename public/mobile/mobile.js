@@ -1,5 +1,7 @@
-// 모바일 터치 듀얼 조이스틱 + 상황별 액션 버튼 + 저사양 WebGL 자동 폴백
-// 번들 밖 모듈(public/mobile): src/lazy-entry.js가 extMod('mobile')로 불러온다. CSS는 번들(src/mobile-touch.css)에 있다.
+// 모바일 터치 조이스틱, 회전 핸들, 페달, 상황별 버튼 및 저사양 WebGL 자동 폴백
+// 공통 CSS는 src/mobile-touch.css, 지상 차량 전용 CSS는 이 모듈 옆 drive.css에 있다.
+
+import { driveControls } from './drive.js';
 
 const MOBILE_GPU_RE = /adreno|mali|powervr|xclipse|maleoon|apple gpu|videocore|tegra/i;
 const DEAD = 0.16, D = document, { min: Mn, max: Mx, hypot: Mh } = Math;
@@ -34,6 +36,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   };
   const resetFloat = () => { LEl.style.left = LEl.style.top = LEl.style.bottom = ''; LEl.classList.remove('mb-float'); };
   const clearVirtualInputs = () => {
+    drive.clear();
     L.x = L.y = pinchDist = 0; L.id = lookDrag = null; pinch.clear();
     boostHeld = jumpHeld = descendHeld = false;
     for (const [btn, fingers] of held) { fingers.clear(); btn.classList.remove('held'); }
@@ -109,19 +112,23 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     const end = e => {
       e.stopPropagation();
       if (!fingers.delete(e.pointerId) || fingers.size) return;
-      set(false); btn.classList.remove('held'); setKey(code, false);
+      set(false); btn.classList.remove('held'); if (code) setKey(code, false);
     };
     btn.onpointerdown = e => {
-      if (!enabled) return;
+      if (!enabled || btn.hidden) return;
       e.stopPropagation(); e.preventDefault(); cap(btn, e.pointerId);
       fingers.add(e.pointerId);
-      if (fingers.size === 1) { buzz(); set(true); btn.classList.add('held'); setKey(code, true); }
+      if (fingers.size === 1) { buzz(); set(true); btn.classList.add('held'); if (code) setKey(code, true); }
     };
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, end);
   };
   bindHold(btnBoost, v => { boostHeld = v; }, 'ShiftLeft');
   bindHold(btnJump, v => { jumpHeld = v; }, 'Space');
   bindHold(btnDescend, v => { descendHeld = v; }, 'ControlLeft');
+
+  const drive = driveControls(st, rootEl, actionsEl, mk, bindHold, cap, clearVirtualInputs, () => { lastSig = ''; refreshContextLabels(); });
+  const style = mk('link', { rel: 'stylesheet', href: new URL('./drive.css', import.meta.url).href });
+  D.head?.append(style);
 
   const syncKeys = () => {
     const { x, y } = L, m = Mh(x, y), on = m > DEAD;
@@ -195,11 +202,11 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     const sig = `${m}|${+air}|${+cut}|${vehicles?.activeKind || vehicles?.currentSpec?.kind || vehicles?.currentId || ''}`;
     if (sig === lastSig) return;
     lastSig = sig;
-    const dr = m === 'drive', fl = m === 'fly';
+    const dr = m === 'drive', fl = m === 'fly', wheel = drive.show(dr && !air);
     lab(btnCar, dr ? '🚶 내리기' : '🚗 차'); btnCar.classList.toggle('accent-car', dr);
     btnVehCycle.hidden = !dr; btnSubway.hidden = !cut;
     lab(btnBoost, dr ? '🔥 부스트' : fl ? '🔥 가속' : '⚡ 달리기');
-    lab(btnJump, dr ? (air ? '⬆️ 상승' : '🛑 브레이크') : fl ? '⬆️ 상승' : '⬆️ 점프');
+    lab(btnJump, dr ? (air ? '⬆️ 상승' : wheel ? '🅿️ 핸드브레이크' : '🛑 브레이크') : fl ? '⬆️ 상승' : '⬆️ 점프');
     btnDescend.hidden = dr ? !air : !fl;
     lab(btnFly, fl ? '🚶 착지' : '🦾 변신');
     btnFly.classList.toggle('accent-fly', fl);
@@ -207,13 +214,13 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
 
   function setEnabled(next, quiet = false) {
     enabled = !!next;
-    if (!enabled) clearVirtualInputs();
+    if (!enabled) { clearVirtualInputs(); drive.show(false); }
     syncClasses(); lastSig = ''; refreshContextLabels();
     if (enabled && !lowSpecActive) {
       const g = getGpu();
       if (g.isMobileGpu || g.lowMem || cq.matches || qT === '1' || forceLow) applyLowSpecSafeguard(g.isMobileGpu ? 'mobile-gpu' : 'touch-device', quiet);
     }
-    if (!quiet) onToast?.(enabled ? '📱 모바일 듀얼 조이스틱 활성화' : '⌨️ 데스크톱 조작 모드');
+    if (!quiet) onToast?.(enabled ? '📱 터치 조작 활성화' : '⌨️ 데스크톱 조작 모드');
     return enabled;
   }
   const toggle = () => setEnabled(!enabled, false);
@@ -226,6 +233,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     if (disposed) return;
     if ((adoptT -= dt) <= 0) { adoptT = 1; for (const b of D.querySelectorAll('body > .mb-ext')) ctxEl.append(b); }
     if (enabled && st) {
+      if ((drive.held || vKeys.size) && (D.body.classList.contains('ui-modal') || D.body.classList.contains('photo-mode'))) clearVirtualInputs();
       syncKeys(); refreshContextLabels();
       if (lowSpecActive && renderer?.getPixelRatio() > 1) renderer.setPixelRatio(Mn(window.devicePixelRatio || 1, 1));
     }
@@ -237,7 +245,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
 
   const onVis = () => D.hidden && clearVirtualInputs(), onCq = () => qT == null && setEnabled(cq.matches, true), onTop = () => { toggle(); topBtn?.blur(); };
   // 안전장치: 손가락이 하나도 안 남았는데 조이스틱이나 버튼이 눌린 채면 놓는다 (pointerup을 놓친 기기에서 혼자 걷던 문제)
-  const onTE = e => { if (!e.touches.length && (L.id !== null || vKeys.size || pinch.size || boostHeld || jumpHeld || descendHeld)) clearVirtualInputs(); };
+  const onTE = e => { if (!e.touches.length && (L.id !== null || drive.held || vKeys.size || pinch.size || boostHeld || jumpHeld || descendHeld)) clearVirtualInputs(); };
   addEventListener('touchend', onTE, true); addEventListener('touchcancel', onTE, true);
   addEventListener('resize', syncClasses); addEventListener('blur', clearVirtualInputs); D.addEventListener('visibilitychange', onVis);
   cq.addEventListener?.('change', onCq); topBtn?.addEventListener('click', onTop);
@@ -247,7 +255,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   return {
     update, setEnabled, toggle, setLeftStick, dragLook: applyLookDelta, clearVirtualInputs, applyLowSpecSafeguard, evaluateFpsSample, refreshContextLabels,
     dispose() {
-      if (disposed) return; disposed = true; adoptMo?.disconnect(); clearVirtualInputs();
+      if (disposed) return; disposed = true; adoptMo?.disconnect(); clearVirtualInputs(); drive.show(false); style.remove();
       removeEventListener('touchend', onTE, true); removeEventListener('touchcancel', onTE, true);
       removeEventListener('resize', syncClasses); removeEventListener('blur', clearVirtualInputs); D.removeEventListener('visibilitychange', onVis);
       cq.removeEventListener?.('change', onCq); topBtn?.removeEventListener('click', onTop);
@@ -255,6 +263,6 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     },
     get enabled() { return enabled; }, get lowSpecActive() { return lowSpecActive; }, get lowSpecReason() { return lowSpecReason; }, get gpuInfo() { return getGpu(); },
     get moveVector() { const m = Mh(L.x, L.y); return !enabled || m <= DEAD ? { fwd: 0, side: 0, mag: 0, x: 0, y: 0, boost: boostHeld } : { fwd: -L.y, side: L.x, mag: Mn(1, m), x: L.x, y: L.y, boost: boostHeld || m > .92 }; },
-    get elements() { return { root: rootEl, leftStick: LEl, lookZone, actions: actionsEl, buttons: { car: btnCar, fly: btnFly, subway: btnSubway, boost: btnBoost, jump: btnJump, vehCycle: btnVehCycle, descend: btnDescend } }; },
+    get elements() { return { root: rootEl, drive, leftStick: LEl, lookZone, actions: actionsEl, buttons: { car: btnCar, fly: btnFly, subway: btnSubway, boost: btnBoost, jump: btnJump, vehCycle: btnVehCycle, descend: btnDescend } }; },
   };
 }

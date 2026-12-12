@@ -1,6 +1,7 @@
 // 통합 차량, 항공 플릿 & 낙하산 매니저
 import * as THREE from '../three-ns.js';
 import { FleetSpecs, FLEET_ORDER, setFleetSpecs } from './specs.js';
+import { fleetBrake } from './exterior.js';
 import * as FleetModels from './models.js';
 import { createPlane, createHeli, createParachute, updateAircraft } from './aircraft.js';
 import { disposeObject3D } from '../zero-hitch.js';
@@ -103,9 +104,16 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     const c = st.car, spec = FleetSpecs[currentId]; c.nitro ??= 1;
     if (c.raceLock) { c.speed = c.drift = 0; c.boosting = false; velVec.set(0, 0, 0); root.position.copy(c.pos); root.rotation.set(0, c.yaw, 0); return; }
     let [, side, sh, , acc, brk] = c.wrecked ? [0, 0, 0, 0, 0, 0] : axes(keys), steerIn = -side, hand = keys.has('Space');
+    const touch = !c.wrecked && st.touchDrive;
+    if (touch) {
+      if (touch.steer) { side = touch.steer; steerIn = -side; }
+      if (touch.gas) acc = 1;
+      if (touch.brake) { acc = 0; brk = 1; }
+    }
     const weak = (c.hp ?? 100) < 30 ? .62 : 1, ai = c.ai;
     // 자동 주행(traffic autopilot): 조향,가속,제동을 아날로그 값으로 넣는다. 방향키를 누르면 즉시 수동으로 돌아간다.
     if (ai) { if (acc || brk || side || hand) { c.ai = null; c.onTakeover?.(); } else { steerIn = ai.st / spec.steer; acc = ai.a; brk = ai.b; } }
+    if (!c.wrecked && (hand || brk && !touch?.reverse && c.speed >= 0)) fleetBrake.value = 1;
     const boost = (sh || (c.raceMode && keys.has('KeyN'))) && c.nitro > .03 && !c.ai;
     c.boosting = !!(boost && acc);
     const fx = -sin(c.yaw), fz = -cos(c.yaw), halfL = max(1, spec.length * .38), halfW = max(.4, spec.width * .45), cy = c.pos.y;
@@ -118,6 +126,7 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     c.nitro = c.boosting ? max(0, c.nitro - dt * .24) : min(1, c.nitro + dt * (dr ? .24 : .14));
     if (hand) c.speed *= pow(dr ? (acc ? .62 : .36) : .15, dt);
     c.speed = clamp(c.speed - slope * 5.88 * dt, -12, (boost ? spec.boostSpeed * 1.08 : spec.maxSpeed) * weak);
+    if (touch?.brake && !touch.reverse && c.speed < .3) c.speed = 0;
     // 빠를수록 조향 한계를 줄이고 천천히 꺾어 고속 차선 변경이 부드럽다. 손을 떼면 바퀴가 가운데로 빨리 돌아온다.
     const sLim = clamp(steerIn, -1, 1) * spec.steer / (ai ? 1 : 1 + spd / 38);
     c.steer += (sLim - c.steer) * min(1, dt * (steerIn ? 7.5 - min(3.5, spd * .1) : 9));
@@ -146,6 +155,7 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
   }
 
   function update(dt, keys, velVec) {
+    fleetBrake.value = 0;
     updateLamps(); damage.update(dt);
     if (activeModel && currentId === FC[7]) {
       const r = activeModel.getObjectByName(FC[9]), b = activeModel.getObjectByName(FC[10]);
