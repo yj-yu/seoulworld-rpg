@@ -603,26 +603,30 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     ps(s, inc([['common', V[0]], ['color_vertex', V[1]]]), inc([['common', V[2]], ['emissivemap_fragment', V[3]]]));
     s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + V[5]).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + V[4] + '\n#ifndef TGLB\ntransformed*=1.-aHid;\n#endif').replace('void main', '#ifndef TGLB\nattribute float aHid;\n#endif\nvoid main');
   };
-  // 바퀴 굴림: 차종 정점에서 바퀴(바닥 근처 어두운 정점, 축마다 z로 묶음)를 찾아 축 z(최대 4개), 중심 높이, 반지름, 안쪽 x를
+  // 바퀴 굴림: 차종 정점에서 바퀴(바닥 근처 어두운 정점, 축마다 z로 묶음)를 찾아 축 z(최대 5개), 중심 높이, 반지름, 앞바퀴 중심 x를
   // 재질 uniform으로 두고, 셰이더가 aSig 소수부(바퀴 위상)만큼 바퀴 정점을 돌리고 휠에 바큇살 무늬를 그린다. 새 버퍼,텍스처 없음.
   const wheelMat = (base, g, name) => {
     const P = g.attributes.position, C = g.attributes.color, dk = i => !C || Mmax(C.getX(i), C.getY(i), C.getZ(i)) < 0.15, W = [];
-    // 땅에 닿는 정점(y < 5 cm, 어두운 색)은 타이어뿐이라 z로 묶으면 축이 나온다. 반지름은 그 축 단면, 접지면 x 폭 안에서 땅부터 끊기지 않고 이어진 어두운 정점 높이의 절반.
-    for (let i = 0; i < P.count; i++) if (P.getY(i) < 0.05 && dk(i)) W.push([P.getZ(i), Mabs(P.getX(i))]);
+    // 저폴리 타이어는 아래와 위 정점 사이가 비어 있다. 접지면의 색만 골라 펜더를 지름에 넣지 않는다.
+    const tire = new Set(), colorKey = i => C && (Mround(C.getX(i) * 4096) * 1024 + Mround(C.getY(i) * 4096)) * 1024 + Mround(C.getZ(i) * 4096);
+    for (let i = 0; i < P.count; i++) if (P.getY(i) < .05 && dk(i)) {
+      W.push([P.getZ(i), Mabs(P.getX(i))]); if (P.getY(i) < .01) tire.add(colorKey(i));
+    }
     W.sort((p, q) => p[0] - q[0]);
     const A = [], R = [], uB = [0, 0, 9];
-    let xO = 0;
+    let xO = 0, frontX = 0;
     for (let i = 0, j; i < W.length; i = j) {
       for (j = i + 1; j < W.length && W[j][0] - W[j - 1][0] < 0.3; j++);
       const z = (W[i][0] + W[j - 1][0]) / 2; let xi = 9, xo = 0, top = 0;
       for (let k = i; k < j; k++) xi = Mmin(xi, W[k][1]), xo = Mmax(xo, W[k][1]);
-      const Y = [];
-      for (let k = 0; k < P.count; k++) { const x = Mabs(P.getX(k)); if (Mabs(P.getZ(k) - z) < 0.08 && x >= xi - 0.02 && x <= xo + 0.01 && P.getY(k) < 1.5 && dk(k)) Y.push(P.getY(k)); }
-      Y.sort((p, q) => p - q);
-      for (const y of Y) if (y - top < 0.2) top = y; else break;
-      if (A.length < 4 && top > 0.3) A.push(z), R.push(top / 2), uB[2] = Mmin(uB[2], xi), xO = Mmax(xO, xo);
+      for (let k = 0; k < P.count; k++) {
+        if (Mabs(P.getZ(k) - z) > .1 || P.getY(k) > 1.2) continue;
+        const x = Mabs(P.getX(k));
+        if (x >= xi - .002 && x <= xo + .002 && tire.has(colorKey(k))) top = Mmax(top, P.getY(k));
+      }
+      if (A.length < 5 && top > .3) A.push(z), R.push(top / 2), uB[2] = Mmin(uB[2], xi), xO = Mmax(xO, xo), frontX = (xi + xo) / 2;
     }
-    R.sort((p, q) => p - q); uB[0] = uB[1] = R.length ? Mmax(0.28, Mmin(0.6, R[R.length >> 1])) : 0;
+    R.sort((p, q) => p - q); uB[0] = uB[1] = R.length ? R[R.length >> 1] : 0;
     // 바퀴 정점 표시: 정점 위치로 이은 덩어리(타이어, 휠, 허브 같은 부품) 중 상자 중심이 축 중심에서 반지름의 20% 안이고
     // 상자가 바퀴 지름 안인 것만 고른다(캘리퍼, 펜더, 옆 표시등은 중심이 어긋나 빠짐). 표시는 색 파랑 값을 -(b+0.001)로 바꿔 두고
     // 셰이더가 abs로 되돌린다(메모리 그대로).
@@ -643,14 +647,26 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       }
       const bb = new Map(), no = new Set();
       for (const v of bad) if (par[v] >= 0) no.add(f(v));
-      for (let v = 0; v < N; v++) if (par[v] >= 0) { const r = f(v), x = Mabs(P.getX(v)), y = P.getY(v), z = P.getZ(v); let b = bb.get(r); if (!b) bb.set(r, b = [9, -9, 99, -99]); b[0] = Mmin(b[0], y); b[1] = Mmax(b[1], y); b[2] = Mmin(b[2], z); b[3] = Mmax(b[3], z); }
+      // 바큇살과 볼트는 중심에서 벗어난 별도 조각이다. 휠 바깥 면 안에 완전히 든 조각만 같이 돌린다.
+      for (let v = 0; v < N; v++) if (par[v] >= 0) {
+        const r = f(v), x = Mabs(P.getX(v)), y = P.getY(v), z = P.getZ(v);
+        let b = bb.get(r); if (!b) bb.set(r, b = [9, -9, 99, -99]);
+        b[0] = Mmin(b[0], y); b[1] = Mmax(b[1], y); b[2] = Mmin(b[2], z); b[3] = Mmax(b[3], z);
+        if (Mabs(x - xO) > .04) b[4] = 1;
+      }
       const ok = new Set();
-      for (const [r, b] of bb) if (!no.has(r) && Mabs((b[0] + b[1]) / 2 - uB[0]) < Rr * 0.2 && A.some(a => Mabs((b[2] + b[3]) / 2 - a) < Rr * 0.2)) ok.add(r);
+      for (const [r, b] of bb) if (!no.has(r)) {
+        const center = Mabs((b[0] + b[1]) / 2 - uB[0]) < Rr * .2;
+        const face = !b[4] && Mmax(uB[0] - b[0], b[1] - uB[0]) < Rr * .72;
+        if (A.some(z => center && Mabs((b[2] + b[3]) / 2 - z) < Rr * .2 || face && Mmax(z - b[2], b[3] - z) < Rr * .72)) ok.add(r);
+      }
       for (let v = 0; v < N; v++) if (par[v] >= 0 && ok.has(f(v))) C.setZ(v, -C.getZ(v) - 0.001);
       C.needsUpdate = true;
     }
     const wb = A.length > 1 ? Mmax(...A) - Mmin(...A) : 0;
-    while (A.length < 4) A.push(99);
+    // 앞바퀴 조향축은 타이어 안쪽 모서리가 아니라 접지면의 가운데에 있다.
+    uB[2] = frontX < .1 ? 0 : frontX;
+    while (A.length < 5) A.push(99);
     // [BLDG-A] lamp cut uZ (traffic-meta veh[1] Z): vehicles under 4.6 m (small car, hatchback, scooters) use half length - 0.3 m, as the
     // fixed 2 m cut left their head and tail lamps dark at night; 0 = the old 2 m (scripts/patches/small-lamps.mjs)
     let zM = 0; for (let i = 0; i < P.count; i++) zM = Mmax(zM, Mabs(P.getZ(i)));
@@ -703,7 +719,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     // taxis (9) too, used in regional cities, where a big station's ranks and a nearby terminal hold 15 to 25 rank taxis (V30)
     const pk = PK_K.indexOf(k), tot = cnt + (pk < 0 ? 0 : PK_N + (pk <= 5 || pk === 9 ? PK_A : 0));
     const im = makeIM(isBus ? busG.clone() : parkedGeometry(model, fin).clone(), trafficMat, tot, 'traffic-' + k, 1);
-    im.geometry.setAttribute('aSig', new InstancedBufferAttribute(im.sigA = new Float32Array(tot), 1));
+    im.geometry.setAttribute('aSig', new InstancedBufferAttribute(im.sigA = new Float32Array(tot).fill(16 / 2048), 1));
     im.geometry.setAttribute('aHid', new InstancedBufferAttribute(im.hidA = new Float32Array(tot), 1));
     const cap = isBus || !lowSpec ? cnt : Mmax(1, Mceil(cnt * 0.5)), pal = pal0 === 'body' ? CAR_PALETTE : pal0;
     im.count = cap < cnt || pk < 0 ? cap : tot;
@@ -2524,7 +2540,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       if (ag.isBus) displays.update(ag.bi, shNo(ag), shName(ag));
       const sv = (ag.sig && simTime * 1.5 % 1 < 0.5 ? ag.sig : 0) + (ag.brk || m[2] > 0 && ag.sig !== 3 ? 4 : 0) + (ag.sr || ag.pursuit ? (simTime * 3 % 1 < 0.5 ? 8 : 16) : 0);
       // 소수부 = 바퀴 위상(간 거리 / 바퀴 둘레)
-      if (m[1] > 0.05) ag.wp = ((ag.wp || 0) + m[1] * dt / (6.283 * ag.im.wR)) % 1;
+      if (m[1] > 0) ag.wp = ((ag.wp || 0) + m[1] * dt / (6.283 * (ag.im.hi?.[1].wR || ag.im.wR))) % 1;
       // 소수부: 바퀴 회전(64단계) + 앞바퀴 조향(32단계, 0.5rad까지).
       const sw = sv + (Mfloor((ag.wp || 0) * 64) + (Mround(ag.sa * 30) + 16) / 32) / 64;
       if (ag.im.sigA[ag.slot] !== sw) ag.im.sigA[ag.slot] = sw, ag.im.sigU = 1;

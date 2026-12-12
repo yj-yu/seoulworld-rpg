@@ -317,24 +317,40 @@ export function createCarjack(g) {
   // 버스, 청소차처럼 플릿 모델이 교통 모습과 다른 차종은 교통 GLB 형상(같은 셰이더, 같은 도색)을 1칸짜리 InstancedMesh로 입히고 플릿 모델은 숨긴다
   const SKIN = new Set(['blueBus', 'greenBus', 'garbage']);
   let skin = null;
-  function undress() { if (!skin) return; skin.m.parent?.remove(skin.m); if (skin.hid) skin.hid.visible = true; skin = null; }
+  function undress() { if (!skin) return; skin.m.parent?.remove(skin.m); skin.m.geometry.dispose(); skin.m.dispose(); if (skin.hid) skin.hid.visible = true; skin = null; }
   function dressAs(ag) {
     undress();
-    const im = ag?.im, F = fl(), hi = im?.hi || (im && !im.lo && [im.geometry, im.material]);
+    const im = ag?.im, F = fl();
+    // 고정밀 재질의 바퀴 판별이 끝나기 전에는 준비된 저사양 재질을 쓴다.
+    const hi = im?.hi?.[1]?.wR ? im.hi : im && [im.geometry, im.rIM?.material || im.material];
     if (!SKIN.has(ag?.kind) || !hi?.[0] || !F?.root?.children) return;
     const hid = F.root.children[F.root.children.length - 1], geo = hi[0].clone(), sa = geo.attributes.aSig;
     if (sa) geo.setAttribute('aSig', new sa.constructor(new Float32Array(1), 1));
     const m = new THREE.InstancedMesh(geo, hi[1], 1); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
     m.setMatrixAt(0, new THREE.Matrix4()); m.rotation.y = PI;
     if (im.instanceColor) { const c = new THREE.Color(); im.getColorAt(ag.slot ?? 0, c); m.setColorAt(0, c); }
-    hid.visible = false; F.root.add(m); skin = { m, hid, sa: geo.attributes.aSig, ag, id: F.currentId };
+    hid.visible = false; F.root.add(m); skin = { m, hid, sa: geo.attributes.aSig, ag, id: F.currentId,
+      slot: (ag.bi != null && hi[0].busRows ? ag.bi - hi[0].busRows[0] : ag.slot) || 0, x: C.pos.x, z: C.pos.z, phase: ag.wp || 0 };
   }
   function stepSkin() {
     if (!skin) return;
     const F = fl();
     // 수리, 차고 선택 등으로 플릿 모델이 새로 만들어지면 같은 차일 때 다시 입히고 다른 차면 벗긴다
     if (skin.hid.parent !== F?.root) { const { ag, id } = skin; skin.hid = null; undress(); if (F?.currentId === id) dressAs(ag); return; }
-    const a = skin.sa; if (a) { const v = st.mode === 'drive' && C.speed > 0.5 && (keys.has('KeyS') || keys.has('ArrowDown') || st.touchDrive?.brake) ? 4 : 0; if (a.array[0] !== v) { a.array[0] = v; a.needsUpdate = true; } }
+    const a = skin.sa;
+    if (!a) return;
+    // 실제 진행 방향에 투영해 후진과 하차 후 관성도 반영한다. 순간 이동은 제외한다.
+    const dx = C.pos.x - skin.x, dz = C.pos.z - skin.z;
+    skin.x = C.pos.x; skin.z = C.pos.z;
+    if (dx * dx + dz * dz < 64) {
+      const distance = -dx * sin(C.yaw) - dz * cos(C.yaw);
+      skin.phase = (skin.phase + distance / (2 * PI * (skin.m.material.wR || .33))) % 1;
+      if (skin.phase < 0) skin.phase += 1;
+    }
+    const brake = st.mode === 'drive' && C.speed > .5 && (keys.has('KeyS') || keys.has('ArrowDown') || st.touchDrive?.brake);
+    const steer = Math.round(30 * clamp(C.steer || 0, -.5, .5));
+    const v = 32 * skin.slot + (brake ? 4 : 0) + (Math.floor(skin.phase * 64) + (steer + 16) / 32) / 64;
+    if (a.array[0] !== v) { a.array[0] = v; a.needsUpdate = true; }
   }
   function seated(u, f) { u.ll.rotation.x = u.rl.rotation.x = -1.45 * f; u.body.position.y = -0.42 * f; }
   function limbs(person, la, ra, ll, rl) {
