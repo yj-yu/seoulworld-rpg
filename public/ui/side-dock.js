@@ -23,7 +23,9 @@ body.mb-touch #god-vg button kbd,body.mb-touch #god-vg .f .h,body.mb-touch #god-
 body.mb-touch #god-vg .f{margin-top:3px!important;font-size:9.5px!important}body.mb-touch #god-q .c{margin-top:6px}body.mb-touch #god-q .c button{min-height:40px;display:flex;align-items:center;justify-content:center;padding:0!important;font-size:13px!important}body.mb-touch #god-q .lk{font-size:9.5px!important;margin-top:2px!important;color:#94a3b8!important}body.mb-land #god-q{width:min(280px,40vw)!important}body.mb-port #god-q{width:min(266px,calc(100vw - 124px))!important}body.mb-touch #god-q .f u{padding:6px 8px;margin:-4px -6px -4px 0}
 body.mb-touch #god-q .f{justify-content:flex-end!important;margin-top:2px!important;font-size:9.5px!important}body.mb-touch #god-me-peek p{display:none}
 body.mb-touch #city-quiz .qz-o{gap:3px!important}body.mb-touch #city-quiz .qz-o button{padding:4px 7px!important;font-size:10.5px!important}
-body.mb-touch #god-wish{font-size:10.5px!important;padding:4px 9px!important;max-width:48vw!important}`;
+body.mb-touch #god-wish{font-size:10.5px!important;padding:4px 9px!important;max-width:48vw!important}
+/* 8차: 낮은 가로 화면의 소원 알약은 오른쪽 장면 카드 자리(오른쪽에서 274 px부터) 앞에서 줄임표로 끊는다 */
+body.mb-land #god-wish.min{max-width:min(300px,36vw)!important}`;
 
 function place(el, g) {
   const p = S[g]; if (!p) return;
