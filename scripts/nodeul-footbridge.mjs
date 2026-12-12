@@ -13,16 +13,18 @@ export function nodeulFootbridge(items, ht) {
   if (!deck) throw Error('Nodeul footbridge missing');
   const stairs = [deck.P[0], deck.P.at(-1)].map(([x,z]) => items.find(d => d.type === 1 && Math.hypot(d.P[0][0] - x, d.P[0][1] - z) < .5));
   const y = road + 6.4;
-  Object.assign(deck, { P: [pt(497, -30), pt(499, 30)], Y: [y,y], w: 4.2 });
+  // 동측은 확장한 차도 가장자리(+30.5)와 기존 건물 벽(+35.2) 사이 4.7 m가 남는다.
+  Object.assign(deck, { P: [pt(497, -30), pt(499, 32.4)], Y: [y,y], w: 4.2 });
   for (const [i, sign] of [-1,1].entries()) {
     const s = 497 + i * 2, edge = deck.P[i];
-    const base = pt(s - 29, sign * (i ? 32 : 42));
+    const side = i ? 33 : 32;
+    const base = pt(s - 29, sign * (i ? side : 42));
     const g = ht(...base);
     // 각 3분의 1 높이마다 1.5 m 계단참, 꺾이는 곳에 평평한 착지대.
-    stairs[i].P = [edge, pt(s, sign * 32)];
+    stairs[i].P = [edge, pt(s, sign * side)];
     stairs[i].Y = [y,y];
     for (const d of [9, 10.5, 18.5, 20, 29]) {
-      stairs[i].P.push(pt(s - d, sign * (32 + (i ? 0 : 10 * d / 29))));
+      stairs[i].P.push(pt(s - d, sign * (side + (i ? 0 : 10 * d / 29))));
       stairs[i].Y.push(y + (g - y) * (d < 11 ? 1 : d < 21 ? 2 : 3) / 3);
     }
   }

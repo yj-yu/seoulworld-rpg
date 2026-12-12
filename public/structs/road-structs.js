@@ -38,8 +38,26 @@ export function mk(I, b, h) {
   // SM 대입과 같은 작업 안에서 ready를 보내므로 첫 build 전에 준비가 끝난다
   self.postMessage({ type: 'ready' });
   const f = (ch, ...X) => build(items, ch, X);
-  f.p = piers; f.e = k => DECK[k];
+  f.p = piers; f.e = k => DECK[k]; f.h = southOverpass;
   return f;
+}
+
+// 한강대교 남단 교차로를 가로지르는 고가차도 두 방향. 지형 평균에 따른
+// 처짐으로 17.5 m 차도 위에 20 m짜리 상판이 걸렸다. 양 끝의 기존 이음 높이를
+// 유지하면서 교차부 노면을 24.9 m로 올린다 (상판 밑 1.38 m 제외 순고 5 m 이상).
+function southOverpass(P, Y) {
+  const a = P[0][0] < P.at(-1)[0] ? 0 : P.length - 1, b = P.length - 1 - a;
+  if (abs(P[a][0] + 1985) > 4 || abs(P[a][1] - 5832) > 4 ||
+      abs(P[b][0] + 1712) > 12 || abs(P[b][1] - 6003) > 2) return;
+  const [x,z] = P[a], [ux,uz,len] = dir(P[a], P[b]);
+  for (let i = 1; i < Y.length - 1; i++) {
+    const s = (P[i][0] - x) * ux + (P[i][1] - z) * uz;
+    const t = max(0, min(1, (s - 140) / (len - 140)));
+    // 서쪽은 짧은 접속로. 10% 경사 끝에서 16 m에 걸쳐 수평으로 전환.
+    const rise = Y[a] + s * .1, end = 24.9 + (Y[b] - 24.9) * t*t*(3 - 2*t);
+    const k = max(0, .8 - abs(rise - end));
+    Y[i] = min(rise, end) - k*k / 3.2;
+  }
 }
 
 // 폴리라인 위 거리 s의 점, 방향, 높이
@@ -300,10 +318,11 @@ function build(items, ch, [B, ways]) {
       const L = plen(Q), n = max(1, ceil((L - 1.6) / 24));
       for (let k = 0; k <= n; k++) {
         const [x, z, y, ux, uz] = along(Q, H, .8 + (L - 1.6) * k / n), g = ht(x, z);
-        // 한강 교량의 도로는 청크 ways에서 빠진다. 교량 폭에 기둥과 코핑의 반경까지 더한다.
+        // 한강 교량의 도로는 청크 ways에서 빠진다. 휜 차도와 코핑의 횡방향 투영 폭까지 본다.
         if (y - g < 2.5 || onGround(x, z, .8) || han.some(b => {
           const dx = x - b.x1, dz = z - b.z1, s = dx * b.ux + dz * b.uz;
-          return s >= b.sA && s <= b.sB && abs(dz * b.ux - dx * b.uz) < b.w * .5 + hw + .8;
+          const cap = hw * abs(ux*b.ux + uz*b.uz) + .8;
+          return s >= b.sA && s <= b.sB && abs(dz * b.ux - dx * b.uz - (b.off?.[Math.round(s)+512] || 0)) < b.w * .5 + cap;
         })) continue;
         box(B, x, y - 1.45, z, .8, .45, w, steel, ux, uz, -1);
         for (const o of w >= 3.4 ? [-hw + .4, hw - .4] : [0]) box(B, x - uz * o, g - .3, z + ux * o, .55, y - 1.15 - g, .55, steel, ux, uz, -1);
@@ -337,13 +356,22 @@ export function medianBarriers(B, ways, inCh) {
   const col = TB[15].map(v => v * 1.08);
   for (const r of hw0) {
     const hw = r.w * .5, [Q] = dense(r.pts, r.pts.map(() => 0), 2);
+    const [x0,z0,x1,z1] = r.bb;
+    const bridges = han.filter(b => x0 <= b.x1b && x1 >= b.x0 && z0 <= b.z1b && z1 >= b.z0);
     for (const sd of [1, -1]) {
       const o = (hw + .35) * sd, run = [];
       const flush = () => { if (run.length > 2) extrude(B, run, run.map(p => ht(...p) - .05), JB.map(([a, y]) => [o + a, y]), col); run.length = 0; };
       for (let i = 0; i < Q.length; i++) {
         const [nx, nz] = segN(Q, i), x = Q[i][0] + nx * o, z = Q[i][1] + nz * o;
         // 나란한 고속도로 차도(반대편 차도, 같은 길 이어진 조각)는 방호벽이 그 차선 안에 들 때만 끊는다
-        const open = !inCh(Q[i]) || others.some(q => q !== r && x > q.bb[0] && z > q.bb[1] && x < q.bb[2] && z < q.bb[3] && q.pts.some((p, k) => {
+        // 한강 교량 접속부는 others에 없는 독립 노면이다. 폭 전체에서 차단벽을 끊는다.
+        const open = !inCh(Q[i]) || bridges.some(b => {
+          const dx = x - b.x1, dz = z - b.z1, s = dx * b.ux + dz * b.uz;
+          if (s < b.sA - 4 || s > b.sB + 4 || abs(dz*b.ux - dx*b.uz - (b.off?.[Math.round(s)+512] || 0)) > b.w*.5 + 2) return false;
+          const dy = s < b.sa ? b.yA + (b.D-b.yA)*max(0,s-b.sA)/max(1,b.sa-b.sA)
+            : s > b.sb ? b.yB + (b.D-b.yB)*max(0,b.sB-s)/max(1,b.sB-b.sb) : b.D;
+          return abs(ht(x,z) - dy) < 2;
+        }) || others.some(q => q !== r && x > q.bb[0] && z > q.bb[1] && x < q.bb[2] && z < q.bb[3] && q.pts.some((p, k) => {
           if (!k) return 0;
           const d = segD(x, z, q.pts[k - 1], p);
           if (q.c == 0 && abs(dir(q.pts[k - 1], p)[0] * nz - dir(q.pts[k - 1], p)[1] * nx) > .96) return d < q.w * .5 - .3;
