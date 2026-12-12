@@ -1,6 +1,7 @@
 // 통합 차량, 항공 플릿 & 낙하산 매니저
 import * as THREE from '../three-ns.js';
 import { FleetSpecs, FLEET_ORDER, setFleetSpecs } from './specs.js';
+import { wheelRig } from './wheels.js';
 import { steerRoad } from './handling.js';
 import { fleetBrake } from './exterior.js';
 import * as FleetModels from './models.js';
@@ -46,18 +47,24 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
   const garageEl = D.getElementById(FC[15]);
   const renderGarage = () => garageEl?.querySelectorAll(FC[17]).forEach(b => b.classList.toggle('active', b.dataset.veh === currentId));
 
+  let wheels;
+  function attach(model) {
+    wheels = wheelRig(model);
+    model.rotation.y = PI;
+    root.add(activeModel = model);
+  }
   function selectVehicle(id, silent = false) {
     // 옛 실제 차명 id(테스트,저장 호환)는 data ui.fltA로 새 일반 id로 바꾼다
     if (!FleetSpecs[id]) id = UI.fltA[id] || FC[4];
     currentId = id;
     if (activeModel) { root.remove(activeModel); disposeObject3D(activeModel); }
     const model = id === FC[5] ? createPlane() : id === FC[6] ? createHeli() : FleetModels.create(id);
-    model.rotation.y = PI; root.add(activeModel = model);
+    attach(model);
     // 아직 안 받은 차(저폴리 대신 모습)면 전체 팩을 받은 뒤 모델만 바꾼다(속도, 내구도, 자리는 그대로, 멈춤 없음)
     if (model.userData.ph) FleetModels.loadFleetFull().then(() => {
       if (activeModel !== model || currentId !== id) return;
       root.remove(model); disposeObject3D(model);
-      const m = FleetModels.create(id); m.rotation.y = PI; root.add(activeModel = m);
+      attach(FleetModels.create(id));
     }, () => {});
     const c = st.car; Object.assign(c, { id, speed: 0, steer: 0, pitch: 0, roll: 0, vy: 0 });
     const g = sAt(c.pos.x, c.pos.z, c.pos.y);
@@ -145,6 +152,7 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     if (hit) { const dot = fx * hit.nx + fz * hit.nz; if (dot < -.3 && spd > 3) onToast?.(FT[6]); damage.hit(spd * max(.25, -dot), -hit.nx, -hit.nz); c.speed *= dot < -.3 ? -.25 : .9; c.drift *= .3; }
     if (c.pos.y + 1.45 > (coll?.roadCeilAt ? coll.roadCeilAt(c.pos.x, c.pos.z, c.pos.y, c.pos.y + 1.45) : Infinity)) { c.pos.x = ox; c.pos.z = oz; c.speed *= -.25; }
     clampWorld(c.pos);
+    wheels?.((c.pos.x - ox) * mx + (c.pos.z - oz) * mz, c.steer);
     const rx = cos(c.yaw), rz = -sin(c.yaw), hC = sAt(c.pos.x, c.pos.z, cy, 3.2);
     const wy = (dx, dz) => { const h = sAt(c.pos.x + dx, c.pos.z + dz, cy, 3.2); return abs(h - hC) > 2.4 ? hC : max(hC - .35, h); };
     const hF = wy(fx * halfL, fz * halfL), hB = wy(-fx * halfL, -fz * halfL), hL = wy(-rx * halfW, -rz * halfW), hR = wy(rx * halfW, rz * halfW);
