@@ -130,10 +130,20 @@ export function archLook(n, arch, hs0 = 0) {
   return citizenLook({ uuid: n?.uuid || 'h' + hs0, age: n?.age ?? AGE_OF[b] ?? 35, sex: f ? 'f' : 'm' }, { formal: b === 'office' });
 }
 /** 시민 → 아바타 꾸미기 값: 같은 부품, 같은 색, 같은 안경 */
-export function archAvatar(n, arch, extra = {}) {
-  const P = ARCH[arch] || ARCH['kr-youth-m'], L = archLook(n, arch);
-  return toAvatar(L, { body: P[0], head: P[1], top: P[2], legs: P[3], feet: P[4], face: hashOf(n?.uuid) % 3, mouth: 1, ...extra });
+export function archAvatar(n, arch, extra = {}, look = archLook(n, arch), seed = 0) {
+  const P = ARCH[arch] || ARCH['kr-youth-m'];
+  // 얼굴은 아이디에만 묶어 계절이나 옷이 달라져도 유지한다. 표정 전용 눈과 입은 제외한다.
+  const r = rng(hashOf(n?.uuid || 'h' + seed)), pick = a => a[Math.floor(r() * a.length)];
+  const face = pick([1, 2, 8, 9, 10, 11]), brow = pick([1, 1, 2, 3, 4, 5]);
+  const cheek = pick([0, 0, 0, 1, 1, 2, 3]), mouth = pick([1, 1, 7, 9]);
+  return toAvatar(look, { body: P[0], head: P[1], top: P[2], legs: P[3], feet: P[4],
+    face, brow, cheek, mouth, fs: pick([0, 1, 2, 3, 4]), ns: pick([0, 1, 2]), ...extra });
 }
+
+// 8차 사이즈코리아 20~30대 평균을 반올림한 기준 키(m). 꾸미기 높이 한 단계는 4%다.
+export const baseHeight = body => body === 'f' ? 1.61 : 1.74;
+export const heightScale = p => Number.isFinite(p.heightM) && p.heightM >= .8 && p.heightM <= 2.3
+  ? p.heightM / baseHeight(p.body) : 1 + .04 * (p.ht | 0);
 
 // 꾸미기의 '실측 한국인 피부' 견본: Jung 2017 세 분위(밝음, 보통, 어두움) 여성 값과, 남성 추정(L* -2, a* +1)
 export const REAL_SKIN = [[66.7, 9.8, 17.5], [63.9, 11.1, 18.1], [60.7, 12.6, 17.8], [61.9, 12.1, 18.1], [58.7, 13.6, 17.8]].map(([l, a, b]) => labHex(l + SHOW_L, a, b));

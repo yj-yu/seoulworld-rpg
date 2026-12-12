@@ -127,9 +127,12 @@ export async function create({ g, ui, toast, find, active }) {
       return;
     }
     if (D0.talk) {
-      const a = D0.talk; me.t = 20 + random() * 10; WL?.talked?.(a?.npc?.uuid); // 이야기는 20~30초 (짧게 세 번 다시 걸지 않는다)
+      const a = D0.talk;
+      // 걸어가는 사이에 자리를 떠난 사람과 멀리서 대화하지 않는다.
+      if (!a.npc || a.ab || hypot(a.x - st.pos.x, a.z - st.pos.z) > 3.5) { task = null; return; }
+      me.t = 20 + random() * 10; WL?.talked?.(a?.npc?.uuid); // 이야기는 20~30초 (짧게 세 번 다시 걸지 않는다)
       if (a?.npc) { a.say = L(W2.hi[(a.npc.uuid.charCodeAt(1) + ~~c.h) % W2.hi.length]); me.say = fill(L(W2.at.talk), { s: a.npc.displayName }); say(me.say); st.camYaw = atan2(a.x - st.pos.x, a.z - st.pos.z) - PI; }
-      me.fin = () => { if (a?.npc) { fire('talk', { u: a.npc.uuid, n: a.npc.displayName, icon: '💬' }); fire('talk', { u: a.npc.uuid, icon: '💬' }); } if (me.q.plan) c.fin?.(); };
+      me.fin = () => { if (a?.npc) { fire('talk', { u: a.npc.uuid, n: a.npc.displayName, icon: '💬' }); } if (me.q.plan) c.fin?.(); };
       return;
     }
     if (D0.home && D0.fx) { me.t = 15; me.say = L(W2.at[D0.fx] || W2.at.heal); say(me.say); me.fin = () => fire(D0.fx, { icon: D0.fx === 'wash' ? '🫧' : '🛋️' }); return; }
@@ -148,7 +151,7 @@ export async function create({ g, ui, toast, find, active }) {
       const { n, b } = c, k = b[0] + b[2];
       // 생각 말풍선: 30초마다, 또는 일과가 바뀌면 바로. 3초 뒤 사라진다 (자동 생활 중에는 지금 하는 일의 이유)
       if ((tT -= dt) <= 0 || tk !== k) {
-        if (tk !== k) { pick = (n.uuid.charCodeAt(0) + ~~b[0]) % 7; if (tk && task?.q?.plan) { W.stop(); task = null; } } // 일과가 바뀌면 지난 일과의 일은 내리고 바로 다시 고른다 (새 이유를 말풍선에)
+        if (tk !== k) { pick = (n.uuid.charCodeAt(0) + ~~b[0]) % 7; if (tk && task?.q?.plan && task.ph !== 'do') { W.stop(); task = null; } } // 일과가 바뀌면 지난 일과의 일은 내리고 바로 다시 고른다 (새 이유를 말풍선에)
         tk = k; tT = 30; th.textContent = '💭 ' + think(c); th.style.opacity = 1; hT = 3;
       }
       if (hT > 0 && (hT -= dt) <= 0) th.style.opacity = 0;

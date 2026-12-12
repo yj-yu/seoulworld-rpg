@@ -134,19 +134,25 @@ export function createMotion(THREE, opt = {}) {
     return n > 1e-6;
   }
 
-  function overlay(ins) {
+  function overlay(ins, citizen) {
     const [aL, aR, fL, fR, uL, uR, lL, lR, to, hd, ftL, ftR, wL, wR] = ins.pb;
     for (const f of [ftL, ftR]) if (f) f.matrixAutoUpdate = true;
     // 헤엄: 발을 축으로 몸 전체를 앞으로 눕히고(평영 66도, 자유형 80도), 몸 가운데가 제자리에 오게 뒤로 민다
-    ins.w.rotation.x = mo.pit; ins.w.position.z = -.9 * Ms(mo.pit);
+    if (!citizen) { ins.w.rotation.x = mo.pit; ins.w.position.z = -.9 * Ms(mo.pit); }
     ins.m.updateMatrixWorld(true);
     ins.w.getWorldDirection(_Fw); _Fw.y = 0; _Fw.normalize(); _Rt.crossVectors(_Up, _Fw).normalize();
     // 팔이 몸 어느 쪽에 붙었는지(+1 오른쪽 축, -1 반대): 좌우 대칭은 이 부호로만 만든다
     const S = [aL, aR].map((u, i) => u && to ? Math.sign(u.getWorldPosition(_p1).sub(to.getWorldPosition(_p2)).dot(_Rt)) || (i ? -1 : 1) : (i ? -1 : 1));
     ins.S = S;
     const on = buildP(S);
-    ins.w.position.y = ins.wy + P.dy;
-    if (!on && !ins.ankles) return;
+    if (citizen) {
+      // 거리 인물의 루트는 길 위의 월드 좌표다. 군중 셰이더와 같은 자세와 시선을 뼈에만 더한다.
+      const q = citizen.pq || 0, lean = q < .5 ? -q * .14 : (q - .5) * .44;
+      P.to[0] += lean;
+      P.hd[0] += lean * .25;
+      if (Ma(citizen.hdY || 0) > .01) P.hd[1] = citizen.hdY;
+    } else ins.w.position.y = ins.wy + P.dy;
+    if (!on && !ins.ankles && !citizen) return;
     // 발 뼈는 Root에 붙은 IK식이라 무릎을 굽혀도 안 따라온다: 덧입히기 전 정강이 기준 상대 행렬을 재 두었다가 다시 붙인다
     const feet = ins.feet ||= [[lL, ftL, ins.ankles?.[0]], [lR, ftR, ins.ankles?.[1]]].filter(([l, f]) => l && f);
     ins.w.updateMatrixWorld(true);
@@ -244,3 +250,25 @@ export function createMotion(THREE, opt = {}) {
 // 여 걷기 .97, 달리기 2.23 m/s. 재생 속도 = 실제 속도 / 제 속도라야 발이 미끄러지지 않는다. 범위 밖은 보폭이 달라야 하므로 자른다
 export const CLIP_V = { m: [1.34, 3.02], f: [.97, 2.23] };
 export const clipRateOf = (body, spd, run) => Math.min(run ? 2.4 : 1.7, Math.max(run ? .8 : .55, spd / (CLIP_V[body] || CLIP_V.m)[run]));
+
+// 한 시민의 클립 위에 플레이어와 같은 회전, 발목 고정, 호흡과 잔동작을 입힌다.
+// 배율은 이동축(z) 기준이다. 짧은 보폭의 인물이 같은 거리를 가려면 발을 더 자주 디딘다.
+export function stepCitizenMotion(THREE, ins, dt, spd, clip, a) {
+  const motion = ins.citizenMotion ||= createMotion(THREE);
+  const state = ins.citizenState ||= { mode: 'walk', onGround: true };
+  state.yaw = a.yaw;
+  const busy = !!clip || a.talkT > 0 || a.chat || a.grT > 0;
+  motion.step(dt, state, null, spd, busy);
+  const run = a.gaitMode === 2 || (a.gaitMode == null && motion.mo.running);
+  const moving = a.gaitMode == null ? motion.mo.moving : a.gaitMode > 0;
+  const key = clip || (moving ? run ? 'run' : 'walk' : 'idle');
+  const scale = ins.w.scale.z / ins.sc0;
+  const rate = !clip && moving ? clipRateOf(ins.p.body, spd / Mx(.4, scale), +run) : 1;
+  const pq = ins.pq ||= ins.pb.map(b => b?.quaternion.clone());
+  for (let i = 0; i < pq.length; i++) ins.pb[i]?.quaternion.copy(pq[i]);
+  switchClip(ins, key, rate);
+  ins.mx.update(dt);
+  for (const [bone, v] of ins.sh) bone.scale.copy(v);
+  for (let i = 0; i < pq.length; i++) pq[i]?.copy(ins.pb[i].quaternion);
+  motion.overlay(ins, a);
+}

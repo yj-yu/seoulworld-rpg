@@ -52,7 +52,12 @@ export async function createWill({ g, n, ci, b5 = [0, 0, 0, 0, 0], active = () =
       const key = name + (x >> 3) + ',' + (z >> 3); if (had.has(key)) return; had.add(key);
       const hit = ci.re.find(([, re]) => !re || re.test(name)), k = hit && (hit[1] || cat === 0 ? hit[0] : 'info');
       if (!ok.has(k)) return;
-      if (!isOpenAt(k, h, ci, Date.now(), name + '@' + Math.round(x) + ',' + Math.round(z))) return; // 문 닫음 (요일마다 다른 업종 포함, lib/shop-hours.js)
+      if (!isOpenAt(k, h, ci, Date.now(), name + '@' + Math.round(x) + ',' + Math.round(z))) return;
+      // 도착하거나 식사하는 도중에 영업이 끝나거나 쉬는 시간이 시작되는 곳은 피한다.
+      const id = name + '@' + Math.round(x) + ',' + Math.round(z), now = Date.now();
+      const arrival = h + walkH(d), finish = arrival + (STAYH[k] ?? .4);
+      const open = time => isOpenAt(k, time % 24, ci, now + Math.floor(time / 24) * 864e5, id);
+      if (!open(arrival) || !open(finish - 1e-6)) return;
       out.push({ x, z, d, k, name, icon: hit?.[2] || '🏬' });
     };
     for (const grp of g.streamer?.root?.children || []) for (const o of grp.children) for (const sg of o.userData.signInfo || []) {
@@ -105,8 +110,10 @@ export async function createWill({ g, n, ci, b5 = [0, 0, 0, 0, 0], active = () =
       //   (지금 있는 곳 둘레에서 찾는다: 점심 먹으러 멀리 있는 일터 동네까지 지하철을 타지 않는다)
       const F = pd.need ? FOR[pd.need] : pd.kinds ? { kinds: pd.kinds, fx: pd.fx } : null;
       const sh = F && pickShop(p, F.kinds, F.fx, h, s.won, tb, act === 'lunch_local');
-      if (sh) cand.push({ k: 'plan', u, why: 'plan', t: { x: sh.x, z: sh.z, r: 4.5 }, do: { shop: sh, fin: 1 }, plan: 1 });
-      else if (!F || hypot(c.tx - p.x, c.tz - p.z) < 700) cand.push({ k: 'plan', u, why: ob ? 'oblig' : 'plan', t: { x: c.tx, z: c.tz, r: 18 }, do: pd, plan: 1 });
+      const peer = pd.talk && citizen(p);
+      if (peer) cand.push({ k: 'plan', u, why: 'plan', t: { ag: peer, get x() { return peer.x; }, get z() { return peer.z; }, r: 2.2 }, do: { talk: peer }, plan: 1 });
+      else if (sh) cand.push({ k: 'plan', u, why: 'plan', t: { x: sh.x, z: sh.z, r: 4.5 }, do: { shop: sh, fin: 1 }, plan: 1 });
+      else if (!pd.talk && (!F || hypot(c.tx - p.x, c.tz - p.z) < 700)) cand.push({ k: 'plan', u, why: ob ? 'oblig' : 'plan', t: { x: c.tx, z: c.tz, r: 18 }, do: pd, plan: 1 });
     }
     // 2) 욕구: 모자랄수록 급해진다 (제곱). 의무 시간에는 아주 급할 때만
     for (const k of NEEDS) {
@@ -123,7 +130,7 @@ export async function createWill({ g, n, ci, b5 = [0, 0, 0, 0, 0], active = () =
     }
     // 3) 둘러보기: 마음이 열린 사람일수록, 심심할수록. 4) 머무르기: 계획한 곳에 와 있으면 그 일을 한다
     if (!obA) cand.push({ k: 'explore', u: .16 + .08 * O + .12 * (1 - (s.need?.fun ?? 70) / 100) + jit(uuid, 'x' + (h | 0)) * .06, why: 'explore', t: null, do: { stroll: 1, far: 1 } });
-    if (c.done) cand.push({ k: 'stay', u: (obA ? .75 : .34) + .1 * C - .05 * O, why: 'stay', t: { x: c.tx, z: c.tz, r: 25 }, do: pd });
+    if (c.done) cand.push({ k: 'stay', u: (obA ? .75 : .34) + .1 * C - .05 * O, why: 'stay', t: { x: c.tx, z: c.tz, r: 25 }, do: pd.talk ? { stay: 1 } : pd });
     // 관성: 지금 하는 일에 덤
     for (const q of cand) if (cur && q.k === cur.k) q.u += .15;
     cand.sort((a, b2) => b2.u - a.u);

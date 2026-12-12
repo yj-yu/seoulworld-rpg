@@ -275,11 +275,12 @@ export async function create({ getJ, toX, toZ, scene, ar, THREE, ok: ok0, now = 
       if (all?.length > 1) {
         // 1 m 칸 열쇠는 숫자로 (문자열 열쇠는 사람마다 프레임마다 10개씩 만들어 갱신 시간의 큰 몫이었다). 칸,순서는 그대로
         const sg = sgM.clear() || sgM, ck = (fx, fz) => (fx + 524288) * 1048576 + fz + 524288; let pI = 0;
-        for (const a of all) if (!a.sit && !(a.kdT > 0) && a.y != null) { const k = ck(floor(a.x), floor(a.z)); let c = sg.get(k); if (!c) { c = sgP[pI++] ||= []; c.length = 0; sg.set(k, c); } c.push(a); }
+        for (const a of all) if (!a.ab && !a.sit && !(a.kdT > 0) && a.y != null) { const k = ck(floor(a.x), floor(a.z)); let c = sg.get(k); if (!c) { c = sgP[pI++] ||= []; c.length = 0; sg.set(k, c); } c.push(a); }
         for (const a of all) {
-          if (a.sit || a.kdT > 0 || a.y == null) continue;
+          // 횡단 대기자는 뒤에서 밀어도 차도로 밀려나지 않는다.
+          if (a.ab || a.xg || a.sit || a.kdT > 0 || a.y == null) continue;
           for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const b of sg.get(ck(floor(a.x) + i, floor(a.z) + j)) || NO) {
-            if (b === a || b.npc?.guardianUuid === a.npc?.uuid || a.npc?.guardianUuid === b.npc?.uuid || a.cmp === b.npc?.uuid || b.cmp === a.npc?.uuid) continue;
+            if (b === a || Math.abs(a.y - b.y) > 1.5 || b.npc?.guardianUuid === a.npc?.uuid || a.npc?.guardianUuid === b.npc?.uuid || a.cmp === b.npc?.uuid || b.cmp === a.npc?.uuid) continue;
             const dx = a.x - b.x, dz = a.z - b.z, d = hypot(dx, dz); if (d >= .6) continue;
             const ux = d > 1e-3 ? dx / d : sin(a.yaw + PI / 2), uz = d > 1e-3 ? dz / d : cos(a.yaw + PI / 2), m = (.6 - d) * .3 * (a.wt > 9 ? .2 : 1);
             a.x += ux * m; a.z += uz * m;
