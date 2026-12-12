@@ -585,6 +585,13 @@ function main() {
       const r = plazaRadii[lm.id];
       if (r) stampPlaza(lm.lat, lm.lon, r);
     }
+    // 서울역 동광장. 구역사 중심 반경 밖의 신역사 출입구에서 광장 보행로까지 포장한다.
+    for (let z = 1240; z <= 1380; z += CELL) {
+      for (let x = -590; x <= -520; x += CELL) {
+        const q = (z - minZ) / CELL * nx + (x - minX) / CELL;
+        UrbanMask[q] = PlazaMask[q] = 1;
+      }
+    }
     // 광화문광장 중앙 남북축
     stampPlaza(37.5724, 126.9769, 55);
     stampPlaza(37.5712, 126.9768, 50);

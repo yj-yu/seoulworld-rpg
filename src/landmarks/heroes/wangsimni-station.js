@@ -2,36 +2,10 @@
 // 선상역사 축은 public/rail/s_1_0.json의 남북 단절부를 잇는다. 건물 외관과 치수는 추정.
 import { SEOUL_TOP15_META, localFrame } from '../index.js';
 
-// 입체 사인 왕십리역. 양쪽 광장에서 바르게 읽히도록 면마다 글줄 축을 뒤집는다.
-// 같은 발광 버킷에 획을 그려 글꼴, 캔버스, 별도 텍스처가 필요 없다.
-function stationName(A, V, x, side) {
-  const p = (u, v) => V(x, 19.6 - v * .48, -13 - side * (u - 23) * .48);
-  const stroke = (u, v, a, b) => {
-    const k = .59 / Math.hypot(a - u, b - v), dx = (b - v) * k, dy = (u - a) * k;
-    A.b.glow.pushQuad(...p(u - dx, v - dy), ...p(a - dx, b - dy),
-      ...p(a + dx, b + dy), ...p(u + dx, v + dy), ...A.rgb(0xfffbec));
-  };
-  function ring(u, v, rx, ry) {
-    const q = i => [u + rx * Math.cos(i * Math.PI / 8), v + ry * Math.sin(i * Math.PI / 8)];
-    for (let i = 0; i < 16; i++) stroke(...q(i), ...q(i + 1));
-  }
-  ring(3, 2.2, 2.35, 1.75);
-  stroke(3, 4, 3, 5.8); stroke(0, 5.8, 6.6, 5.8); stroke(7.7, 0, 7.7, 6.8); stroke(7.7, 3, 10, 3);
-  ring(5, 9.2, 3.1, 1.55);
-  stroke(15.4, .2, 12, 5.1); stroke(15, 1.1, 18.4, 5); stroke(20.5, 0, 20.5, 5.5);
-  for (const i of [14, 20.5]) stroke(i, 6.1, i, 11.3);
-  for (const i of [8, 10.7]) stroke(14, i, 20.5, i);
-  stroke(24, 1, 30, 1); stroke(29.4, 1, 29.4, 5); stroke(24, 5, 30, 5);
-  stroke(24.6, 5, 24.6, 9.5); stroke(24, 9.5, 31, 9.5); stroke(33, 0, 33, 11);
-  ring(39, 3, 2.45, 2.45);
-  for (const i of [1.8, 4.4]) stroke(41.8, i, 45, i);
-  stroke(45, 0, 45, 6.3); stroke(38, 7.6, 45.6, 7.6); stroke(45, 7.6, 45, 11.4);
-}
-
 export function buildWangsimniStation(A) {
   const { ry, coll } = SEOUL_TOP15_META.find(e => e.id === 'wangsimni-station');
   const { P, V, box } = localFrame(A, ry);
-  const silver = 0xd7e0e3, blue = 0x85b5c9, cream = 0xe3daca, ink = 0x19324b, gold = 0xffcf86;
+  const silver = 0xd7e0e3, blue = 0x85b5c9, cream = 0xe3daca, gold = 0xffcf86;
   const slab = (mat, x, y, z, w, h, d, color) => {
     const [a, b] = P(x, z);
     A.box(mat, a, y, b, w, h, d, ry, color, 0, 0, true);
@@ -90,11 +64,9 @@ export function buildWangsimniStation(A) {
     }
     if (!(i % 2)) box('metal', -5, a - .1, z, 66, .28, .3, silver);
   }
-  // 외측에서 보이는 역명, 겹차양, 보행 통로 옆 자동문.
+  // 겹차양, 보행 통로 옆 자동문.
   for (const s of [-1, 1]) {
     const x = -5 + s * 33;
-    slab('metal', x + s * .6, 13.1, -13, .86, 7.5, 27, ink);
-    stationName(A, V, x + s * 1.06, s);
     for (const [y, w] of [[7.3, 6], [11.5, 3.8]]) {
       slab('metal', x + s * w / 2, y, -13, w + 2, .55, 37, silver);
       slab('glow', x + s * (w + 1), y - .12, -13, .45, .41, 36, gold);

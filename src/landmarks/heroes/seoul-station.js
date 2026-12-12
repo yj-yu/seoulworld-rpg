@@ -81,7 +81,7 @@ export function buildSeoulStation(A) {
 // 선상역사의 외관과 치수는 추정이다. 원점은 구역사 그대로, 신역사는 서쪽 진입로와
 // 동쪽 1번 출구 사이에 둔다. 남북 선로 x=-616, -609가 지나는 곳은 하부를 비운다.
 function buildConcourse(A) {
-  const silver = 0xd6e1e7, blue = 0x88b8d4, stone = 0xcac4b9, ink = 0x345268, lamp = 0xffda9a;
+  const silver = 0xd6e1e7, blue = 0x88b8d4, stone = 0xcac4b9, lamp = 0xffda9a;
   const box = (m, x, y, z, w, h, d, color, bw = 0, fh = 0) => A.box(m, x, y, z, w, h, d, 0, color, bw, fh, true);
   // 양측 진입동, 철도 위 횡보와 하부 조명.
   for (const [x, w] of [[-112, 12], [-10, 10]]) {
@@ -133,23 +133,4 @@ function buildConcourse(A) {
     for (const offset of [-4, 0, 4]) box('metal', -4.75, -4, bay + offset, .4, 10.9, .22, silver);
     A.beam('metal', -4.8, 5.1, bay + 4, 2, 7, bay + 4, .17, silver);
   }
-  box('metal', -3.15, 14, 120, .8, 9.3, 30, ink);
-  stationName(A);
-}
-
-function stationName(A) {
-  // 서울역. 기존 발광 재질에 획을 직접 그려 추가 드로우나 글꼴 다운로드가 없다.
-  const p = (u, v) => [-2.58, 22.2 - .64 * v, 120 - .64 * (u - 16.5)];
-  const line = (u, v, a, b) => A.beam('glow', ...p(u, v), ...p(a, b), .35, 0xffffff);
-  const ring = (u, v, rx, ry) => {
-    const q = i => [u + rx * Math.cos(i * Math.PI / 8), v + ry * Math.sin(i * Math.PI / 8)];
-    for (let i = 0; i < 16; i++) line(...q(i), ...q(i + 1));
-  };
-  line(4, 1, 0, 10); line(3, 3.3, 7.5, 10); line(6, 5, 10, 5); line(10, 0, 10, 11);
-  ring(17, 1.9, 3, 1.45);
-  line(12, 4.9, 22, 4.9); line(17, 4.9, 17, 7); line(13.5, 7, 21, 7);
-  line(20.5, 7, 20.5, 9); line(13.5, 9, 21, 9); line(14, 9, 14, 11); line(13.5, 11, 21, 11);
-  ring(26.8, 3, 2.5, 2.5);
-  for (const y of [1.8, 4.3]) line(29.6, y, 33, y);
-  line(33, 0, 33, 6); line(25, 7.6, 33.5, 7.6); line(33, 7.6, 33, 11.4);
 }

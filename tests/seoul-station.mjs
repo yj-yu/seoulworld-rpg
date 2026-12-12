@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Scene } from 'three';
 import '../scripts/lib/world-static.mjs';
+import { decodeTerrainTile } from '../src/chunk-format.js';
+
+// 신역사 앞 차양에서 광장으로 나가는 곳은 공원이나 숲이 아니다.
+const tile = decodeTerrainTile(fs.readFileSync('public/chunks/height_-1_1.bin'));
+for (let x = -580; x <= -530; x += tile.cell) {
+  for (let z = 1270; z <= 1320; z += tile.cell) {
+    const i = ((z - tile.z0) * tile.n + x - tile.x0) / tile.cell;
+    assert.equal(tile.cover[i], 0, 'east plaza pavement at ' + x + ',' + z);
+  }
+}
+
 const id = 'seoul-station';
 const meta = JSON.parse(fs.readFileSync('public/data/landmarks-meta.json'));
 meta.meta = meta.meta.filter(m => m.id === id);
