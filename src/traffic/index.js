@@ -1720,7 +1720,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       // [BLDG-B] intercity coach: the edge heading most towards its destination city
       if (ag.ic) { const k = c.pts.length, hx = c.pts[k - 2] - c.pts[0], hz = c.pts[k - 1] - c.pts[1], tx = ag.icX - c.pts[0], tz = ag.icZ - c.pts[1]; sc += 1.5 * (hx * tx + hz * tz) / ((Mhypot(hx, hz) || 1) * (Mhypot(tx, tz) || 1)); }
       // [BLDG-A] V53 evening parcel rounds: a box van or 1 t truck near Busan and Daegu homes leans to the residential streets
-      if (vanEve > 0 && (ag.kind === 'kcar_box' || ag.kind === 'truck') && c.kr && c.c >= 3 && FX?.nearHome?.(c.mx, c.mz, 150)) sc += 0.8 * vanEve;
+      if (vanEve > 0 && (ag.kind === 'kcar_box' || ag.kind === 'truck') && c.kr) { if (c.c >= 3 && FX?.nearHome?.(c.mx, c.mz, 150)) sc += 2 * vanEve; else if (c.c <= 2 && cur.kr && cur.c >= 3 && FX?.nearHome?.(cur.mx, cur.mz, 150)) sc -= vanEve; }
       // [BLDG-A] V51 container truck: keeps to regional c 0..2 roads and takes the edge heading most towards its trip target
       if (ag.fz === 'port') {
         sc += c.kr && c.c <= 2 ? 1 : -4;
@@ -2334,7 +2334,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         const o = 8 + i * 6, x = X * T + t.getUint16(o, true) * q, z = Z * T + t.getUint16(o + 2, true) * q, d = (x - px) ** 2 + (z - pz) ** 2, kb = t.getUint8(o + 5) & 127;
         // [BLDG-A] V48 in the evening 30 % of roadside car spots within 150 m of a hagwon hub hold a yellow hagwon van (kind 15) instead
         const kj = eve && D === 'parking-kr' && kb < 6 && hagwonNear(x, z) && hashSeed(Mround(x * 4) + 11, Mround(z * 4)) < 0.3 ? 15 : kb;
-        if (d < 28900 && !(D === 'parking-kr' && nearJn(x, z)) && (kb === 11 ? !pkN : kb === 10 || kb === 14 ? pkN : true)) best[kj]?.push([unseen(x, z, px, pz) ? d * 4 : d, x, z, t.getUint8(o + 4) * Math.PI / 128, undefined, t.getUint8(o + 5) >> 7]);
+        if (d < 28900 && !(D === 'parking-kr' && nearJn(x, z)) && (kb === 11 ? !pkN : kb === 10 || kb === 14 ? pkN : true)) best[kj]?.push([unseen(x, z, px, pz) ? d * 4 : d, x, z, t.getUint8(o + 4) * Math.PI / 128, undefined, t.getUint8(o + 5) >> 7, undefined, D === 'parking-kr']);
       }
     }
     // [BLDG-A] regional apartment complex stalls (public/props/apt-grounds.js scene.userData.aptStalls, procedural estimate): a stable
@@ -2346,6 +2346,14 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       const d = (s.x - px) ** 2 + (s.z - pz) ** 2; if (d >= 28900 || hashSeed(Mround(s.x * 4), Mround(s.z * 4)) >= (pkN ? 0.85 : 0.35)) continue;
       const u = hashSeed(Mround(s.z * 4) + 7, Mround(s.x * 4) + 3), j = u < 0.3 ? 0 : u < 0.45 ? 1 : u < 0.6 ? 2 : u < 0.75 ? 3 : u < 0.9 ? 4 : 5;
       best[j].push([unseen(s.x, s.z, px, pz) ? d * 4 : d, s.x, s.z, s.yaw, s.y]); pkAN++;
+    }
+    // [BLDG-A] V62 regional roadside spots now stand beyond the pavement (bake-regional-parking.mjs), some in an apartment yard: a spot
+    //   within 2.4 m of any stall drawn there (filled or not) is left out, so it never overlaps the stall's car
+    if (AS) {
+      const G = new Map(), ck = (x, z) => Mfloor(x / 4) + ',' + Mfloor(z / 4);
+      for (const arr of AS.values()) for (const s of arr) if ((s.x - px) ** 2 + (s.z - pz) ** 2 < 32400) { const k = ck(s.x, s.z); (G.get(k) || G.set(k, []).get(k)).push(s); }
+      const onStall = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const s of G.get((Mfloor(x / 4) + a) + ',' + (Mfloor(z / 4) + b)) || []) if ((s.x - x) ** 2 + (s.z - z) ** 2 < 5.76) return true; return false; };
+      if (G.size) for (let j = 0; j < best.length; j++) best[j] = best[j].filter(c => !(c[7] && onStall(c[1], c[2])));
     }
     // [BLDG-A] V48 two yellow school buses (city bus mesh, kind 14 slots, flag 2 = school livery) on each regional school yard within 170 m
     //   when no school run is on: end to end in the 3 m strip between the yard plate's long edge and the track (public/props/school-yards.js:
@@ -2403,7 +2411,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   //   that initSpawn placed before their off state was known (a teleport into a regional night put every car on the road, 2.5 times
   //   the night density, the off ones near the player lingering for a minute)
   // [BLDG-A] V53 vanEve: evening home-delivery weight near Busan and Daegu homes (traffic-ext/freight.js homeAt), 0 elsewhere
-  let respawnBudget = 0, rushH = NaN, cyc = null, tpFresh = 0, vanEve = 0;
+  let respawnBudget = 0, rushH = NaN, cyc = null, tpFresh = 0, vanEve = 0, vanWas = 0;
   const entryKey = (e, lane) => e.id * 8 + (e.ys && e.ow ? lane : 0);
   const sirs = [], entS = new Map(), circulating = new Set();
   function update(dt, playerPos, playerCarPos, npc) {
@@ -2499,6 +2507,10 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     const dnW = k => (krN && RX?.nightShare && dn > 0 ? RX.nightShare(k, dn) / dn : 1) * (krN && FX?.vanW ? FX.vanW(k, rushH) : 1);
     // [BLDG-A] V53 evening parcel rounds: box vans and 1 t trucks run in vanW times their share near Busan and Daegu homes (dnW)
     vanEve = krN && FX?.homeAt ? FX.homeAt(rushH) : 0;
+    // [BLDG-A] V65 when the evening rounds start (or the home data arrives after a teleport, which placed every car before FX loaded),
+    //   the box vans and 1 t trucks out of view are placed again, so most of them start on a residential street near homes (spawnAgent)
+    if (vanEve > 0 && !(vanWas > 0)) for (let i = 0; i < agents.length; i++) { const a = agents[i]; if ((a.kind === 'kcar_box' || a.kind === 'truck') && !a.fz && a !== ridingAgent && (!a.active || unseen(a.motion[4], a.motion[6], px, pz))) spawnAgent(a, px, pz, i + 1 + Mfloor(simTime)); }
+    vanWas = vanEve;
     // [BLDG-B] congestion level of the hour for the junction zones (advanceAgentSpeed)
     jamL = krN && RX?.jamLevel ? RX.jamLevel(rushH, RX.weekdayNow?.()) : 0;
     jamP = jamL > 0.3 && RX.jamZone(px, pz, manifest.origin) > 0;
