@@ -12,6 +12,7 @@ const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 const CSS = `.sd-on{touch-action:none;cursor:grab}.sd-on.sd-drag{cursor:grabbing;transition:none!important;box-shadow:0 0 0 2px #a78bfa,0 12px 30px #000a!important}
 .sd-on .sd-grip{position:absolute;top:3px;left:50%;width:26px;height:3px;margin-left:-13px;border-radius:2px;background:#ffffff38;pointer-events:none}
 body.mb-touch #god-vg,body.mb-touch #god-q,body.mb-touch #god-me-peek,body.mb-touch #city-quiz{width:min(206px,54vw)!important;padding:8px 9px 7px!important;font-size:11px!important;line-height:1.4!important;border-radius:11px!important;max-height:none!important}
+body.mb-touch #god-vg{max-height:calc(100vh - 460px)!important;max-height:calc(100dvh - 460px)!important;overflow:auto!important}body.mb-land #god-vg{max-height:calc(100vh - 185px)!important;max-height:calc(100dvh - 185px)!important}
 body.mb-touch #god-vg .k,body.mb-touch #god-q small,body.mb-touch #city-quiz .qz-k{font-size:9.5px!important}
 body.mb-touch #god-vg .m,body.mb-touch #god-vg .bk,body.mb-touch #god-vg .w{font-size:9.5px!important;margin-top:2px!important;padding:3px 6px!important}
 body.mb-touch #god-vg .w{display:none!important}body.mb-touch #god-vg .m{padding:0!important;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}

@@ -144,7 +144,7 @@ const {
     // Open modal with empty input -> quick-jump <nav> inside #sw-list & copy button inside #sw-cur
     mgr.openModal();
     assert.equal(mgr.open, true);
-    assert.ok(ls.innerHTML.startsWith('<nav>'), 'Quick-jump <nav> rendered when input is empty');
+    assert.ok(ls.innerHTML.startsWith('<button data-g=1>내 위치로 가기</button><nav>'), 'GPS button, then quick-jump <nav> rendered when input is empty');
     assert.equal((ls.innerHTML.match(/data-q=\d+/g) || []).length, 8, '8 quick-jump buttons rendered');
     assert.ok(ce.innerHTML.includes('<button data-q=c>📋 링크 복사</button>'), 'Copy button (text in HTML so English mode reaches it) rendered inside #sw-cur');
 
@@ -157,7 +157,7 @@ const {
     // Clear query -> quick-jump visible again
     inp.value = '';
     inp.oninput();
-    assert.ok(ls.innerHTML.startsWith('<nav>'));
+    assert.ok(ls.innerHTML.includes('</button><nav>'));
 
     // Click Copy Location button (data-q="c") -> copies Naver URL + toast, keeps modal open
     const cpBtn = makeEl('button');
@@ -205,6 +205,25 @@ const {
     assert.equal(teleports.length, 2);
 
     console.log('[PASS] Spotlight modal Quick-Jump teleport, Copy Naver Link (+fallback), and keyboard nav');
+
+    // 📍 내 위치로 가기 (8차): 기기 GPS 한 번, 한국 안이면 검색 결과처럼 순간이동, 최근 목록에 남기지 않음. 밖, 거부, 시간 초과는 알림
+    let gOpt = null;
+    const geo = f => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation: { getCurrentPosition: (ok, er, o) => { gOpt = o; f(ok, er); } } } });
+    const gBtn = makeEl('button'); gBtn.dataset.g = '1';
+    const tick = () => new Promise(r => setTimeout(r, 0));
+    mgr.openModal(); const s0 = JSON.stringify(store), n0 = teleports.length;
+    geo(ok => ok({ coords: { latitude: 37.4979, longitude: 127.0276 } }));
+    rt.onclick({ target: gBtn }); await tick(); await tick();
+    assert.equal(teleports.length, n0 + 1, 'GPS inside Korea teleports');
+    assert.ok(Math.abs(teleports.at(-1).lat - 37.4979) < 1e-4 && Math.abs(teleports.at(-1).lon - 127.0276) < 1e-4);
+    assert.equal(mgr.open, false, 'GPS teleport closes the search window');
+    assert.equal(JSON.stringify(store), s0, 'GPS position is not saved to the recent list');
+    assert.ok(gOpt && gOpt.enableHighAccuracy === false && gOpt.timeout === 1e4, 'low accuracy, 10 s timeout');
+    for (const [f, msg] of [[ok => ok({ coords: { latitude: 35.6812, longitude: 139.7671 } }), '내 위치가 대한민국 밖이라 갈 수 없어요'], [(ok, er) => er({ code: 1 }), '위치 권한이 꺼져 있어요. 브라우저 설정에서 허용하면 내 위치로 갈 수 있어요'], [(ok, er) => er({ code: 3 }), '내 위치를 찾는 데 시간이 너무 걸렸어요. 다시 해 보세요'], [(ok, er) => er({ code: 2 }), '내 위치를 찾지 못했어요. 잠시 뒤 다시 해 보세요']]) {
+      mgr.openModal(); geo(f); rt.onclick({ target: gBtn }); await tick();
+      assert.equal(teleports.length, n0 + 1, 'no teleport on GPS failure'); assert.equal(toasts.at(-1), msg); assert.equal(mgr.open, true, 'window stays open on failure');
+    }
+    console.log('[PASS] Go to my location: inside Korea teleports without saving, outside/denied/timeout/unavailable toast');
   } finally {
     globalThis.document = origDoc;
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });

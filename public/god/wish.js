@@ -23,7 +23,9 @@ body.mb-touch.mb-land #god-wish{bottom:calc(env(safe-area-inset-bottom,0px) + 22
 #god-wish .hd:hover{background:#ffffff2a}#god-wish .wm:empty,#god-wish .ws:empty{display:none}#god-wish .wm:not(:empty)+.ws{margin-top:5px;padding-top:4px;border-top:1px solid #ffffff1f}
 #god-wish .sw{display:flex;gap:5px;align-items:baseline;line-height:1.35}#god-wish .sw b{font-weight:400;width:1.2em;text-align:center}#god-wish .sw em{margin-left:auto;padding-left:6px;white-space:nowrap}#god-wish .sw.ok{color:#86efac}
 #god-wish .chip{display:none}#god-wish.min{padding:4px 10px;cursor:pointer;pointer-events:auto}#god-wish.min>:not(.chip){display:none}#god-wish.min .chip{display:block;font-weight:700;color:#fde68a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#god-wish.min{max-width:min(260px,46vw);border-radius:99px}
-body.mb-touch #god-wish .hd{width:28px;height:28px;line-height:28px}`;
+body.mb-touch #god-wish .hd{width:28px;height:28px;line-height:28px}
+/* 8차: 낮은 가로 화면에서 펼친 소원은 왼쪽 줄에 자리가 없어 화면 위로 잘렸다. 위치판 아래 가운데에 펼친다 */
+body.mb-touch.mb-land #god-wish:not(.min){left:50%;bottom:auto;top:calc(56px + var(--mb-t,0px));transform:translateX(-50%);max-width:min(300px,38vw);max-height:calc(100vh - 70px);max-height:calc(100dvh - 70px);overflow:auto}`;
 
 let J = null, cur = null;
 const WALK_MAX = 700; // 이보다 멀면 차(자동 주행)로 간다. 가까운 청크(약 900 m)만 길 정보가 있다
