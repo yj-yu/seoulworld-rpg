@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from '../src/three-ns.js';
+import { Raycaster } from 'three';
 
 const listeners = {};
 const el = () => ({ style: {}, classList: { contains: () => false }, append() {}, appendChild() {}, blur() {}, set textContent(v) {}, get textContent() { return ''; } });
@@ -22,7 +23,8 @@ const person = new THREE.Group();
 const src = fs.readFileSync('public/carjack/carjack.js', 'utf8');
 assert.ok(!/^import /m.test(src), 'carjack.js must not import bundled modules');
 const { createCarjack } = await import('../public/carjack/carjack.js');
-const cj = createCarjack({ THREE, st, keys: new Set(), camera: new THREE.PerspectiveCamera(), velVec: new THREE.Vector3(), toast() {}, getPerson: () => person, setMode: m => { st.mode = m; }, surfaceAt: () => 0, coll: { push: () => null } });
+const camera = new THREE.PerspectiveCamera(65, 16 / 9, .3, 24000);
+const cj = createCarjack({ THREE, st, keys: new Set(), camera, velVec: new THREE.Vector3(), toast() {}, getPerson: () => person, setMode: m => { st.mode = m; }, surfaceAt: () => 0, coll: { push: () => null } });
 for (let i = 0; i < 120; i++) { cj.update(1 / 60); st.pos.x += 0.05; st.onWalk(person, true); }
 assert.ok([st.pos.x, st.pos.y, st.pos.z, st.car.pos.x, st.car.pos.z].every(Number.isFinite), 'player/car position must stay finite');
 // 정면으로 걸어 들어가도 교통 차 안으로 들어가지 않는다 (차 폭 절반 + 반지름)
@@ -34,3 +36,60 @@ st.pos.x = NaN; st.onWalk(person, false);
 assert.ok(Number.isFinite(st.pos.x), 'NaN guard must restore position');
 assert.ok(cj.obstacles.length >= 1, 'streetlight obstacle indexed');
 console.log(`[PASS] carjack: finite positions with spec-less car, car blocks walking, NaN guard, ${cj.obstacles.length} prop obstacles`);
+
+
+// Load actual seat coordinates. Each change of exterior also simulates the
+// asynchronous replacement of a placeholder during first-person driving.
+const pack = fs.readFileSync('public/models/fleet-pack.fmb');
+const models = JSON.parse(pack.toString('utf8', 8, 8 + pack.readUInt32LE(4))).models;
+const { fleetSpecs } = JSON.parse(fs.readFileSync('public/data/world-static.json'));
+const dt = 1 / 60, v = new THREE.Vector3(), root = fleet.root;
+st.mode = 'drive'; st.camYaw = 1.8; st.camPitch = 1.1;
+root.position.set(123, 12, 345);
+const step = () => { cj.update(dt); root.updateMatrixWorld(true); camera.updateMatrixWorld(true); };
+const localDirection = () => camera.getWorldDirection(v).applyQuaternion(root.quaternion.clone().invert());
+cj.setFp(true); step();
+assert.ok(camera.position.toArray().every(Number.isFinite), 'no spec or model yet');
+let old = null, count = 0;
+for (const [id, , length, width, height, , , kind] of fleetSpecs) {
+  if (kind !== 'car' && kind !== 'bus') continue;
+  const model = new THREE.Group();
+  model.userData = models[id].u;
+  if (old) root.remove(old);
+  root.add(model);
+  fleet.currentSpec = { kind, length, width, height }; fleet.currentId = id;
+  st.car.yaw += .8;
+  root.rotation.set(.13, st.car.yaw, -.05, 'YXZ');
+  step();
+  if (old) assert.ok(old.visible, 'released the previous exterior');
+  old = model;
+  const cabin = root.getObjectByName('driver-cabin');
+  assert.ok(cabin.visible && !model.visible);
+  assert.equal(root.children.filter(c => c.name === 'driver-cabin').length, 1);
+  const seat = model.userData.seats[0], eye = root.worldToLocal(camera.position.clone());
+  assert.ok(eye.x < 0 && Math.abs(eye.x + Math.abs(seat[0])) < 1e-6 && Math.abs(eye.z + seat[2]) < 1e-6);
+  assert.ok(eye.y > seat[1] && eye.y < height);
+  assert.ok(localDirection().z < -.995, 'looks down the road on a sloping turn');
+  const ray = new Raycaster();
+  for (const x of [-.28, 0, .28]) {
+    ray.setFromCamera({ x, y: 0 }, camera);
+    assert.equal(ray.intersectObject(cabin, true).length, 0, id + ' clear view');
+  }
+  const panel = cabin.getObjectByName('instrument-panel');
+  ray.setFromCamera(panel.getWorldPosition(v).project(camera), camera);
+  assert.equal(ray.intersectObject(cabin, true)[0]?.object.name, panel.name, id + ' readable panel');
+  count++;
+}
+st.lastMouse = performance.now(); st.camYaw += .6; step();
+assert.ok(localDirection().x < -.5, 'manual shoulder check');
+st.lastMouse = -2000;
+for (let i = 0; i < 80; i++) { st.car.yaw += .015; root.rotation.y = st.car.yaw; step(); }
+assert.ok(Math.abs(localDirection().x) < .005, 'returns to road as vehicle turns');
+fleet.currentSpec = { kind: 'moto' }; step();
+assert.ok(old.visible && !root.getObjectByName('driver-cabin').visible);
+fleet.currentSpec = { kind: 'car' }; step();
+cj.setFp(false);
+assert.ok(old.visible && !root.getObjectByName('driver-cabin').visible);
+cj.setFp(true); step(); st.mode = 'walk'; step();
+assert.ok(old.visible && !root.getObjectByName('driver-cabin').visible);
+console.log('[PASS] driver view, steering and view transitions for', count, 'road vehicles');

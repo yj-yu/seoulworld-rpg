@@ -334,7 +334,7 @@ export function createCarjack(g) {
     const F = fl();
     // 수리, 차고 선택 등으로 플릿 모델이 새로 만들어지면 같은 차일 때 다시 입히고 다른 차면 벗긴다
     if (skin.hid.parent !== F?.root) { const { ag, id } = skin; skin.hid = null; undress(); if (F?.currentId === id) dressAs(ag); return; }
-    const a = skin.sa; if (a) { const v = st.mode === 'drive' && C.speed > 0.5 && (keys.has('KeyS') || keys.has('ArrowDown')) ? 4 : 0; if (a.array[0] !== v) { a.array[0] = v; a.needsUpdate = true; } }
+    const a = skin.sa; if (a) { const v = st.mode === 'drive' && C.speed > 0.5 && (keys.has('KeyS') || keys.has('ArrowDown') || st.touchDrive?.brake) ? 4 : 0; if (a.array[0] !== v) { a.array[0] = v; a.needsUpdate = true; } }
   }
   function seated(u, f) { u.ll.rotation.x = u.rl.rotation.x = -1.45 * f; u.body.position.y = -0.42 * f; }
   function limbs(person, la, ra, ll, rl) {
@@ -521,22 +521,123 @@ export function createCarjack(g) {
   // ---- 5. 1인칭 시점 (C) ----
   let fp = false, hidMe = false, cockpit = null;
   const eye = new THREE.Vector3(), look = new THREE.Vector3();
+  // 운전석은 차의 로컬 좌표(-Z 전방)에 고정한다. 차체 팩의 좌석을 기준으로 눈높이와 실내 치수를 추정한다.
+  const seatModel = o => o.userData?.fleetId || o.userData?.ph;
+  const head = new THREE.Euler(0, 0, 0, 'YXZ'), turnQ = new THREE.Quaternion();
   function makeCockpit() {
-    const grp = new THREE.Group(), wheel = new THREE.Group();
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 8, 24), mat(0x16181c)); wheel.add(rim);
-    box(0.36, 0.035, 0.03, 0x16181c, 0, 0, 0, wheel); box(0.035, 0.18, 0.03, 0x16181c, 0, -0.09, 0, wheel);
-    const dash = box(1, 0.16, 0.5, 0x23262b, 0, 0, 0, grp);
-    grp.add(wheel); grp.visible = false;
-    return { grp, wheel, dash };
+    const grp = new THREE.Group(), shell = new THREE.Group();
+    grp.name = 'driver-cabin'; grp.add(shell);
+    // 한 번만 묶어 만드는 내장재와 조향계. 밝기 차를 정점에 넣어 야간에도 계기판을 읽을 수 있다.
+    const parts = () => {
+      const p = [], c = [], color = new THREE.Color();
+      const add = (g, tint, x, y, z, tilt = 0) => {
+        g.rotateX(tilt).translate(x, y, z); color.setHex(tint);
+        const { position: a, normal: n } = g.attributes;
+        for (const i of g.index.array) {
+          const l = .56 + .28 * n.getY(i) + .16 * n.getZ(i);
+          p.push(a.getX(i), a.getY(i), a.getZ(i)); c.push(color.r * l, color.g * l, color.b * l);
+        }
+        g.dispose();
+      };
+      const block = (w, h, d, ...rest) => add(new THREE.BoxGeometry(w, h, d), ...rest);
+      function mesh(name) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+        m.name = name; return m;
+      }
+      return { add, block, mesh };
+    };
+    const a = parts(), b = parts();
+    a.block(1, .43, .51, 0x343940, 0, -.567, -.86);
+    a.block(1, .021, .48, 0x545b65, 0, -.35, -.856);
+    a.block(1, .012, .015, 0xb2bec9, 0, -.401, -.602);
+    a.block(1, .075, .17, 0x303139, 0, .36, -.54);
+    for (const s of [-1, 1]) {
+      a.block(.037, .86, .065, 0x383c44, s * .487, .014, -.79, .6);
+      a.block(.06, .48, 1.44, 0x282e36, s * .47, -.52, -.22);
+      a.block(.064, .014, 1.4, 0x929ba6, s * .47, -.319, -.22);
+      for (let j = 0; j < 4; j++) a.block(.082, .005, .018, 0x131821, s * .069, -.42 - .01 * j, -.599);
+    }
+    shell.add(a.mesh('dashboard'));
+    b.add(new THREE.TorusGeometry(.18, .019, 10, 44), 0x24272c, 0, 0, 0);
+    b.block(.021, .023, .04, 0xbcc4cc, 0, .18, 0);
+    b.block(.34, .034, .028, 0x343840, 0, -.015, 0);
+    b.block(.31, .006, .03, 0xa9b7c1, 0, -.028, 0);
+    b.block(.029, .155, .024, 0x60656a, 0, -.1, 0);
+    b.add(new THREE.CylinderGeometry(.064, .078, .058, 16), 0x333840, 0, 0, .002, PI / 2);
+    const wheel = b.mesh('steering-wheel');
+    wheel.position.set(0, -.376, -.534);
+    const display = D.createElement('canvas'); display.width = 384; display.height = 128;
+    const ctx = display.getContext?.('2d'), map = ctx && new THREE.CanvasTexture(display);
+    if (map) { map.colorSpace = THREE.SRGBColorSpace; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter; }
+    const cluster = new THREE.Mesh(new THREE.PlaneGeometry(.332, .111), new THREE.MeshBasicMaterial(map ? { map } : { color: 0x171d27 }));
+    cluster.name = 'instrument-panel'; cluster.position.set(0, -.279, -.692); cluster.rotation.x = -.33;
+    const frame = parts(); frame.block(.35, .129, .035, 0x10161f, 0, -.286, -.715, -.33);
+    grp.add(wheel, frame.mesh('instrument-housing'), cluster);
+    let lastSpeed;
+    function gauges(v) {
+      const speed = Math.round(v * 3.6);
+      if (!ctx || speed === lastSpeed) return;
+      lastSpeed = speed;
+      ctx.fillStyle = '#0b111a'; ctx.fillRect(0, 0, 384, 128);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#eefaff'; ctx.font = 'bold 78px system-ui';
+      ctx.fillText(abs(speed), 192, 79);
+      ctx.font = 'bold 25px system-ui'; ctx.fillStyle = '#afbdcc'; ctx.fillText('km/h', 192, 110);
+      ctx.font = 'bold 42px system-ui'; ctx.fillStyle = speed < 0 ? '#ffad60' : '#67eacb';
+      ctx.fillText(speed < 0 ? 'R' : 'D', 66, 76);
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = abs(speed) > i * 25 ? '#67eacb' : '#2c4054';
+        ctx.fillRect(281 + 9 * i, 85 - 6 * i, 6, 14 + 6 * i);
+      }
+    }
+    return { grp, wheel, shell, gauges, yaw: 0, prev: 0 };
+  }
+  function leaveCabin() {
+    if (!cockpit) return;
+    const c = cockpit;
+    if (c.hidden) c.hidden.visible = c.wasVisible;
+    c.hidden = null; c.grp.visible = false; c.id = null;
+  }
+  function driveView(F, sp, dt) {
+    const root = F.root, model = root.children.find(seatModel), exterior = skin?.m || model;
+    const c = cockpit ||= makeCockpit();
+    if (c.hidden !== exterior) {
+      if (c.hidden) c.hidden.visible = c.wasVisible;
+      c.hidden = exterior;
+      if (exterior) { c.wasVisible = exterior.visible; exterior.visible = false; }
+    }
+    if (!c.grp.visible || c.id !== F.currentId || c.grp.parent !== root) {
+      if (c.grp.parent !== root) root.add(c.grp);
+      c.id = F.currentId; c.yaw = 0; st.camYaw = c.prev = C.yaw; st.camPitch = .22;
+    }
+    const seat = model?.userData?.seats?.[0], bus = sp.kind === 'bus';
+    const x = seat ? -abs(seat[0]) : -.21 * sp.width;
+    const y = seat ? min(sp.height - .13, seat[1] + (bus ? .86 : .76)) : bus ? 1.78 : sp.height * .78;
+    const z = seat ? -seat[2] : bus ? -.4 * sp.length : -.06 * sp.length;
+    c.grp.visible = true; c.grp.position.set(x, y, z);
+    c.shell.position.x = -x; c.shell.scale.x = sp.width;
+    c.wheel.rotation.set(-.36, 0, (C.steer || 0) * 3.2);
+    c.gauges(C.speed);
+    // 차를 따라가는 3인칭 카메라의 회전 지연이 운전석에 겹치지 않게 입력 변화만 더한다.
+    // 고개를 돌렸다 놓으면 전방으로 복귀한다. 시선을 위아래로 돌려도 차체를 뚫고 나가지 않는다.
+    const manual = performance.now() - st.lastMouse < 1200;
+    c.yaw = manual ? clamp(c.yaw + wrap(st.camYaw - c.prev), -1.57, 1.57) : c.yaw * exp(-dt * 5);
+    st.camYaw = c.prev = C.yaw + c.yaw;
+    const pit = clamp(st.camPitch - .17, -.38, .43);
+    root.localToWorld(camera.position.set(x, y, z));
+    root.getWorldQuaternion(camera.quaternion);
+    camera.quaternion.multiply(turnQ.setFromEuler(head.set(-pit, c.yaw, 0, 'YXZ')));
   }
   function setFp(on) {
     if (st.mode === 'fly' || jack) return;
-    fp = on; toast(fp ? T.fpOn : T.fpOff);
+    fp = on; toast(!fp ? T.fpOff : D.body.classList.contains('mb-touch') ? '1인칭 시점 (시점 버튼으로 되돌리기)' : T.fpOn);
     if (!fp) restoreFp();
   }
   function restoreFp() {
     if (hidMe) { const p = g.getPerson(); if (p) p.visible = st.mode !== 'drive'; hidMe = false; }
-    if (cockpit) cockpit.grp.visible = false;
+    leaveCabin();
   }
   // 오토바이(스쿠터)를 몰 때는 내 아바타를 안장에 앉힌다. 1인칭이면 숨긴다.
   let riding = false; const rv = new THREE.Vector3(), rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), PI);
@@ -572,6 +673,7 @@ export function createCarjack(g) {
   const RIDE = [-0.07, 0.1, 1.6, 1.5, -1.5, 0.6, -0.8, 0.6, 0.3, 0, -1.5], rideBones = new WeakMap(), rq2 = new THREE.Quaternion(), re = new THREE.Euler();
   function stepFp(dt) {
     if (!fp || jack || exitA || st.mode === 'fly' || G().traffic?.riding) { restoreFp(); return; }
+    if (st.mode !== 'drive') leaveCabin();
     const cp = cos(st.camPitch);
     if (st.mode === 'walk') {
       const p = g.getPerson(); if (p) { p.visible = false; hidMe = true; }
@@ -579,20 +681,15 @@ export function createCarjack(g) {
       look.set(-sin(st.camYaw) * cp, -sin(st.camPitch), -cos(st.camYaw) * cp);
       eye.set(P.x, P.y + 1.62 + bob, P.z).addScaledVector(look, 0.18);
     } else if (st.mode === 'drive') {
-      const F = fl(), sp = curSpec(); if (!sp || !F.root) return;
-      const air = sp.kind === 'plane' || sp.kind === 'heli', moto = sp.kind === 'moto', bus = sp.kind === 'bus', h = sp.height || 1.5;
-      const lx = moto ? 0 : -sp.width * 0.21, ly = moto ? 1.5 : bus ? 2.25 : air ? h * 0.55 : clamp(h * 0.78, 0.95, 1.7), lz = moto ? 0.1 : bus ? -sp.length * 0.4 : air ? -sp.length * 0.18 : sp.length * 0.03;
-      eye.set(lx, ly, lz); F.root.localToWorld(eye);
-      const pit = st.camPitch - 0.17;
+      const F = fl(), sp = curSpec();
+      if (!sp || !F?.root) { restoreFp(); return; }
+      const moto = sp.kind === 'moto';
+      if (!moto && sp.kind !== 'plane' && sp.kind !== 'heli') { driveView(F, sp, dt); return; }
+      leaveCabin();
+      eye.set(moto ? 0 : -sp.width * .21, moto ? 1.5 : sp.height * .55, moto ? .1 : -sp.length * .18);
+      F.root.localToWorld(eye);
+      const pit = st.camPitch - .17;
       look.set(-sin(st.camYaw) * cos(pit), -sin(pit), -cos(st.camYaw) * cos(pit));
-      if (!air && !moto) {
-        cockpit ||= makeCockpit();
-        if (cockpit.grp.parent !== F.root) F.root.add(cockpit.grp);
-        const c = cockpit; c.grp.visible = true;
-        c.grp.position.set(0, ly - 0.42, lz - 0.62);
-        c.dash.position.set(0, -0.02, -0.18); c.dash.scale.set(sp.width * 0.92, 1, 1);
-        c.wheel.position.set(lx, 0.08, 0.04); c.wheel.rotation.set(-0.35, 0, (C.steer || 0) * 3);
-      }
     } else return;
     camera.position.copy(eye); camera.lookAt(look.add(eye));
   }
@@ -653,7 +750,8 @@ export function createCarjack(g) {
   // ---- 모바일 버튼: 1인칭(C), 라디오(R). 탈취(F)는 화면 안내 버튼과 기존 차 버튼이 맡는다 ----
   const mbtn = (txt, bottom, fn, cap) => { const b = Object.assign(D.createElement('button'), { type: 'button' }, cap ? { innerHTML: `<b>${txt}</b><small>${cap}</small>`, className: 'mb-ext mb-cap', ariaLabel: cap } : { textContent: txt, className: 'mb-ext' }); /* 5차 비평: 이름 없는 단추는 작은 글을 단다 */ b.style.cssText = css + `display:none;right:12px;bottom:${bottom}px;width:46px;height:46px;border-radius:23px;border:1px solid rgba(255,255,255,.35);background:rgba(20,22,28,.72);font-size:20px;touch-action:manipulation`; b.onclick = e => { e.stopPropagation(); fn(); b.blur(); }; (D.getElementById?.('mb-ctx') || D.body).appendChild(b); return b; }; // 처음부터 오른쪽 세로 줄에 (나중에 옮겨지며 자리가 뛰지 않게)
   const mbFp = mbtn('👁', 300, () => setFp(!fp), '시점'), mbRadio = mbtn('📻', 352, () => radioOn(station + 1), '라디오');
-  const syncMb = () => { const cx = D.getElementById?.('mb-ctx'), t = D.body.classList.contains('mb-touch') && !!cx; if (cx && mbFp.parentElement !== cx) cx.append(mbFp, mbRadio); /* 6차: 터치 모듈보다 먼저 오면 body에 붙어 미니맵 위에 보이던 것 (오른쪽 줄이 생기면 옮기고 그 전에는 숨김) */ mbFp.style.display = t && st.mode === 'walk' ? 'block' : 'none'; /* 운전 중에는 라디오만: 버튼 줄이 길어지지 않게 */ mbRadio.style.display = t && st.mode === 'drive' ? 'block' : 'none'; };
+  mbFp.id = 'mb-btn-view';
+  const syncMb = () => { const cx = D.getElementById?.('mb-ctx'), t = D.body.classList.contains('mb-touch') && !!cx; if (cx && mbFp.parentElement !== cx) cx.append(mbFp, mbRadio); /* 6차: 터치 모듈보다 먼저 오면 body에 붙어 미니맵 위에 보이던 것 (오른쪽 줄이 생기면 옮기고 그 전에는 숨김) */ mbFp.style.display = t && (st.mode === 'walk' || st.mode === 'drive') ? 'block' : 'none'; mbRadio.style.display = t && st.mode === 'drive' ? 'block' : 'none'; };
 
   // ---- 스턴트 점프: 운전 중 0.7초 넘게 공중에 떠 있다 착지하면 보너스 ----
   let air = 0, airMax = 0;
@@ -754,7 +852,7 @@ export function createCarjack(g) {
     F.root.traverse(o => { if (o.isMesh && o.material?.color && o.geometry && o !== door?.low && o !== door?.win && !cockpit?.grp.getObjectById(o.id)) { o.geometry.computeBoundingBox?.(); const b = o.geometry.boundingBox, v = b ? (b.max.x - b.min.x) * (b.max.z - b.min.z) : 0; if (v > big) { big = v; body = o; } } });
     if (!body) return;
     const col = pick(PAINT), old = body.material.color.getHex();
-    F.root.traverse(o => { if (o.isMesh && o.material?.color?.getHex?.() === old && !Array.isArray(o.material)) { if (!o.material._cjOwn) { o.material = o.material.clone(); o.material._cjOwn = 1; } o.material.color.setHex(col); } });
+    F.root.traverse(o => { if (o.isMesh && !cockpit?.grp.getObjectById(o.id) && o.material?.color?.getHex?.() === old && !Array.isArray(o.material)) { if (!o.material._cjOwn) { o.material = o.material.clone(); o.material._cjOwn = 1; } o.material.color.setHex(col); } });
     const w = tr()?.wanted, cop = agents().some(a => a.police && a.active && hypot(a.motion[4] - P.x, a.motion[6] - P.z) < 150);
     if (w?.level && !cop) { w.clear(); wMax = 0; wPrev = 0; toast('🎨 새 색으로 도색! 경찰이 차를 못 알아봅니다 (-3,000원)'); }
     else toast('🎨 새 색으로 도색했습니다 (-3,000원)');
@@ -941,7 +1039,7 @@ export function createCarjack(g) {
         prompt.style.display = near ? 'block' : 'none';
         if (near) prompt.textContent = (D.body.classList.contains('mb-touch') ? '' : 'F  ') + (near.police ? T.takeCop : T.take); // 터치: 키 글자 없이
       }
-      guardNaN(); stepFp(lastDt); stepSkin(); stepRider();
+      guardNaN(); stepSkin(); stepFp(lastDt); stepRider();
       stepTaxi(lastDt); stepEm(lastDt); stepWanted();
       street?.update(lastDt); stepStunt(lastDt); if ((scanT2 -= dt) <= 0) { scanT2 = 0.5; syncMb(); }
       if (shake > 0) { shake = max(0, shake - dt); const k = shake * 0.25; camera.position.x += (random() - 0.5) * k; camera.position.y += (random() - 0.5) * k; }
