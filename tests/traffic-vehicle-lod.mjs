@@ -49,6 +49,18 @@ try {
   put(12, 20);
   point(-1);
   assert.deepEqual([hi.count, lo.count], [12, 0]);
+  // Zero-hitch hides a newly attached mesh until its shader is ready. During
+  // that interval, an approaching car must stay visible in the low-detail batch.
+  for (const ready of [true, false, false, true]) {
+    hi.visible = ready;
+    point(1);
+    assert.deepEqual([hi.count, lo.count], ready ? [1, 0] : [0, 1]);
+    const drawn = ready ? hi : lo;
+    assert.ok(drawn.visible);
+    assert.equal(drawn.instanceMatrix.array[14], z - 20);
+    assert.equal(drawn.sigA[0], 12 * 32 + 3.25);
+    assert.deepEqual(drawn.instanceColor.array.slice(0, 3), im.instanceColor.array.slice(36, 39));
+  }
   for (const distance of [20, 139, 141, 200, 30]) {
     put(12, distance);
     point(1);
