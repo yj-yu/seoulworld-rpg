@@ -34,8 +34,7 @@ const a = citizens.slice(0, 2).map((npc, i) => ({
 }));
 const queue = [];
 let disposed = 0;
-globalThis.__game = { avatar: { makeDouble(profile, opts) {
-  assert.equal(opts.real, 1);
+globalThis.__game = { avatar: { makeDouble(profile) {
   const obj = new THREE.Group();
   obj.scale.set(1.2, 1, 1.2);
   obj.position.y = .03;
@@ -90,9 +89,26 @@ await AV.loadAvatarMeta();
 AV.setAvatarUi(ui);
 const skins = { casual: new THREE.Group() }, mgr = AV.createAvatarManager({ st: {}, skins });
 assert.ok(await mgr.ensureReady());
+const defaultProfile = mgr.profile;
+const boneScale = root => root.getObjectByName('Head').scale.toArray();
+assert.deepEqual(boneScale(skins.casual.children.at(-1)), [1, 1, 1]);
+for (const hs of [-2, 0, 2]) {
+  const custom = { ...defaultProfile, hs };
+  assert.ok(await mgr.apply(custom, false));
+  const twin = await mgr.makeDouble(custom);
+  assert.deepEqual(boneScale(twin.obj), Array(3).fill(1 + .07 * hs));
+  assert.deepEqual(boneScale(twin.obj), boneScale(skins.casual.children.at(-1)));
+  twin.dispose();
+}
+for (const face of [1, 2, 8, 9, 10, 11, 14, 15]) for (let brow = 0; brow < ui.brows.length; brow++) {
+  assert.ok(await mgr.apply({ ...defaultProfile, face, brow }, false));
+  const gap = mgr.critiqueFace();
+  if (gap != null) assert.ok(gap >= .015, 'eye and brow clearance ' + [face, brow, gap]);
+}
+console.log('[PASS] shared head proportions, manual adjustments and eye clearance');
 for (const [arch, [sex]] of Object.entries(ARCH)) {
   const n = { uuid: 'test-' + arch, age: arch.includes('child') ? 9 : 50, sex: sex === 'f' ? '여자' : '남자' };
-  const p = citizenAvatar(n, arch), d = await mgr.makeDouble(p, { real: 1 });
+  const p = citizenAvatar(n, arch), d = await mgr.makeDouble(p);
   d.obj.position.x = 17; d.obj.position.z = 13;
   d.step(.02, 1.4, undefined, { yaw: 0, hdY: .1, gaitSpeed: 1.4, gaitMode: 1, pq: .3 });
   d.obj.updateMatrixWorld(true);

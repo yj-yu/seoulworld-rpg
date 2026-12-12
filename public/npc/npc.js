@@ -580,7 +580,9 @@ export function createNpcManager(
       for (let i = 0; i < ws.length; i++) if ((r -= ws[i]) < 0) return arKeys[i];
       return arKeys[arKeys.length - 1];
     };
-    if (hRd(tx0, tz0)) warmed = true;
+    // 저사양에서는 도로가 준비된 뒤에도 보행 길망을 여러 프레임에 나눠 만든다.
+    // 첫 길망을 기다리는 동안 최초 배치의 7 m 반경을 소진하지 않는다.
+    if (hRd(tx0, tz0) && (!low || allChains.length)) warmed = true;
     lastSig = roadSigAt(tx0, tz0); lastPX = px; lastPZ = pz; lastKey = key;
 
     if (!allChains.length) {

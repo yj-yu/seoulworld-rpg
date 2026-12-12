@@ -129,15 +129,21 @@ export function archLook(n, arch, hs0 = 0) {
   const k = String(arch || '').replace('kr-', ''), b = k.split('-')[0], f = /-f$|girl/.test(k);
   return citizenLook({ uuid: n?.uuid || 'h' + hs0, age: n?.age ?? AGE_OF[b] ?? 35, sex: f ? 'f' : 'm' }, { formal: b === 'office' });
 }
+// 일상 표정은 눈꼬리와 눈썹 곡선을 함께 고른다. 윙크 등은 직접 선택한 경우에만 쓴다.
+export function portraitFeatures(r) {
+  const pick = a => a[Math.floor(r() * a.length)];
+  const face = pick([1, 2, 8, 9, 10, 11]);
+  const brow = pick(face === 8 ? [1, 1, 2, 5] : face === 9 ? [1, 2, 2, 4] : [1, 1, 2, 2, 3, 4, 5]);
+  const cheek = pick([0, 0, 0, 1, 1, 2, 3]), mouth = pick([1, 1, 7, 9]);
+  return { face, brow, cheek, mouth, fs: pick([0, 1, 1, 2, 3, 4]), ns: pick([0, 1, 2]) };
+}
+
 /** 시민 → 아바타 꾸미기 값: 같은 부품, 같은 색, 같은 안경 */
 export function archAvatar(n, arch, extra = {}, look = archLook(n, arch), seed = 0) {
   const P = ARCH[arch] || ARCH['kr-youth-m'];
-  // 얼굴은 아이디에만 묶어 계절이나 옷이 달라져도 유지한다. 표정 전용 눈과 입은 제외한다.
-  const r = rng(hashOf(n?.uuid || 'h' + seed)), pick = a => a[Math.floor(r() * a.length)];
-  const face = pick([1, 2, 8, 9, 10, 11]), brow = pick([1, 1, 2, 3, 4, 5]);
-  const cheek = pick([0, 0, 0, 1, 1, 2, 3]), mouth = pick([1, 1, 7, 9]);
+  // 얼굴을 아이디에 묶어 계절이나 옷이 달라져도 유지한다.
   return toAvatar(look, { body: P[0], head: P[1], top: P[2], legs: P[3], feet: P[4],
-    face, brow, cheek, mouth, fs: pick([0, 1, 2, 3, 4]), ns: pick([0, 1, 2]), ...extra });
+    ...portraitFeatures(rng(hashOf(n?.uuid || 'h' + seed))), ...extra });
 }
 
 // 8차 사이즈코리아 20~30대 평균을 반올림한 기준 키(m). 꾸미기 높이 한 단계는 4%다.

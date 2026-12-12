@@ -27,7 +27,7 @@ export function createNearAvatars({ scene, low, THREE, slots }) {
       const g = globalThis.__game, mgr = g?.avatar?.makeDouble ? g.avatar : await g?.ensureAvatar?.();
       if (off || cache.get(uid) !== e) return;
       if (!mgr?.makeDouble) throw new Error('no avatar');
-      const d = await mgr.makeDouble(a.avatar ?? citizenAvatar(a.npc, a.arch, a.hs0, a.hM), { real: 1 });
+      const d = await mgr.makeDouble(a.avatar ?? citizenAvatar(a.npc, a.arch, a.hs0, a.hM));
       if (off || cache.get(uid) !== e) { d.dispose(); return; }
       // dressInst가 이미 키, 체형 너비와 발바닥 높이를 맞췄다. 등방 배율로 다시 덮지 않는다.
       e.d = d;

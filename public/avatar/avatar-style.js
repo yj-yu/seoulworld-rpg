@@ -1,5 +1,6 @@
 // 아바타 스타일: 소품 메시, 코디 평가(크리틱), 자동 다듬기, 평가를 거친 코디 생성기
 // avatar.js가 부른다. 규칙과 문구는 data/avatar-meta.json의 style에 있다.
+import { portraitFeatures } from './look.js';
 const { THREE } = globalThis.__koopLib;
 const { max: Mx, min: Mn, abs: Ma, random: Mrnd, floor: Mf, PI } = Math;
 
@@ -280,8 +281,8 @@ function candidate(ctx, opt) {
   }
   p.colors.skin = pk(ctx.swatch.skin);
   p.colors.hair = Mrnd() < .7 ? pk(S.hairNatural) : pk(ctx.swatch.hair);
-  p.face = pk(S.cuteFaces); p.brow = Mrnd() < .5 ? 0 : 1 + ri(ctx.nBrow - 1); p.mouth = 1 + ri(ctx.nMouth - 1); p.cheek = Mrnd() < .4 ? 0 : ri(ctx.nCheek);
-  p.ht = pk([-1, 0, 0, 1]); p.hs = pk([-1, 0, 0, 1]);
+  Object.assign(p, portraitFeatures(Mrnd));
+  p.ht = pk([-1, 0, 0, 1]); p.hs = pk([-1, 0, 0, 0]);
   return p;
 }
 
