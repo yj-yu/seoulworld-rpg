@@ -1,6 +1,7 @@
 // 통합 차량, 항공 플릿 & 낙하산 매니저
 import * as THREE from '../three-ns.js';
 import { FleetSpecs, FLEET_ORDER, setFleetSpecs } from './specs.js';
+import { steerRoad } from './handling.js';
 import { fleetBrake } from './exterior.js';
 import * as FleetModels from './models.js';
 import { createPlane, createHeli, createParachute, updateAircraft } from './aircraft.js';
@@ -107,8 +108,8 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     const touch = !c.wrecked && st.touchDrive;
     if (touch) {
       if (touch.steer) { side = touch.steer; steerIn = -side; }
-      if (touch.gas) acc = 1;
-      if (touch.brake) { acc = 0; brk = 1; }
+      if (touch.gas) acc = touch.throttle ?? 1;
+      if (touch.brake) { acc = 0; brk = touch.brakePressure ?? 1; }
     }
     const weak = (c.hp ?? 100) < 30 ? .62 : 1, ai = c.ai;
     // 자동 주행(traffic autopilot): 조향,가속,제동을 아날로그 값으로 넣는다. 방향키를 누르면 즉시 수동으로 돌아간다.
@@ -127,13 +128,17 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     if (hand) c.speed *= pow(dr ? (acc ? .62 : .36) : .15, dt);
     c.speed = clamp(c.speed - slope * 5.88 * dt, -12, (boost ? spec.boostSpeed * 1.08 : spec.maxSpeed) * weak);
     if (touch?.brake && !touch.reverse && c.speed < .3) c.speed = 0;
-    // 빠를수록 조향 한계를 줄이고 천천히 꺾어 고속 차선 변경이 부드럽다. 손을 떼면 바퀴가 가운데로 빨리 돌아온다.
-    const sLim = clamp(steerIn, -1, 1) * spec.steer / (ai ? 1 : 1 + spd / 38);
-    c.steer += (sLim - c.steer) * min(1, dt * (steerIn ? 7.5 - min(3.5, spd * .1) : 9));
+    // 자동운전 조향기는 기존 속도별 회전 반경에 맞춰져 있다.
+    const manual = !c.ai && (spec.kind === 'car' || spec.kind === 'bus');
+    const yawRate = manual ? steerRoad(c, spec, steerIn, dt, dr) : 0;
+    if (!manual) {
+      const sLim = clamp(steerIn, -1, 1) * spec.steer / (ai ? 1 : 1 + spd / 38);
+      c.steer += (sLim - c.steer) * min(1, dt * (steerIn ? 7.5 - min(3.5, spd * .1) : 9));
+    }
     const tgtD = dr ? clamp(c.steer * min(1, spd / 24) * .56, -.44, .44) : 0;
     c.drift = (c.drift || 0) + (tgtD - (c.drift || 0)) * min(1, dt * (dr ? 6.5 : steerIn * (c.drift || 0) < 0 ? 9.5 : 5.5));
     if (spd < 2) c.drift *= .8;
-    c.yaw += c.steer * c.speed / max(3, spec.length * .85) / (1 + spd / 30) * (dr ? 1.52 : hand ? 1.35 : 1) * dt;
+    c.yaw += manual ? yawRate * dt : c.steer * c.speed / max(3, spec.length * .85) / (1 + spd / 30) * (dr ? 1.52 : hand ? 1.35 : 1) * dt;
     const my = c.yaw - c.drift * .58, mx = -sin(my), mz = -cos(my), ox = c.pos.x, oz = c.pos.z;
     c.pos.x += mx * c.speed * dt; c.pos.z += mz * c.speed * dt;
     const hit = coll.push(c.pos, clamp(spec.width * .88, 1.1, 2.6), c.pos.y + .6);
@@ -148,7 +153,8 @@ export function createFleetManager({ scene, st, coll, heightAt, surfaceAt, clamp
     else { c.vy = max(-45, (c.vy || 0) - 22 * dt); if ((c.pos.y += c.vy * dt) <= tgtY) { c.pos.y = tgtY; c.vy = 0; } }
     velVec.set(mx * c.speed, c.vy || 0, mz * c.speed);
     const damp = min(1, dt * 11), lean = spec.kind === 'moto' ? clamp(-c.steer * (c.speed / 24) * .65, -.45, .45) : clamp(-c.steer * min(1, spd / 34) * .055 - c.drift * .08, -.09, .09);
-    c.pitch += (atan2(hF - hB, halfL * 2) - c.pitch) * damp;
+    const loadPitch = manual && spd > 1 ? (acc * .019 - brk * .036) * min(1, spd / 4) : 0;
+    c.pitch += (atan2(hF - hB, halfL * 2) + loadPitch - c.pitch) * damp;
     c.roll += (atan2(hR - hL, halfW * 2) + lean - c.roll) * damp;
     root.position.copy(c.pos); root.rotation.set(0, 0, 0); root.rotateY(c.yaw); root.rotateX(c.pitch); root.rotateZ(c.roll);
     if (currentId === FC[8] && activeModel) FleetModels.thrust(activeModel, boost && spd > 8 ? min(1, spd / 45) : 0, boost && acc, dt);

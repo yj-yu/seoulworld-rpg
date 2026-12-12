@@ -78,7 +78,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     const k = vehicles?.currentSpec?.kind;
     return k === 'heli' || k === 'plane';
   };
-  const buzz = () => { try { navigator.vibrate?.(10); } catch {} };
+  const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch {} };
 
   // 자동 비행, 자동 운전(Z). 지도, 퀘스트, 아바타는 메뉴(☰)와 미니맵이 맡는다
   const btnAuto = mkAct('mb-btn-auto', '🎯 자동');
@@ -118,15 +118,19 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
       if (!enabled || btn.hidden) return;
       e.stopPropagation(); e.preventDefault(); cap(btn, e.pointerId);
       fingers.add(e.pointerId);
-      if (fingers.size === 1) { buzz(); set(true); btn.classList.add('held'); if (code) setKey(code, true); }
+      if (fingers.size === 1) {
+        set(true, e); btn.classList.add('held');
+        if (code) { buzz(); setKey(code, true); }
+      }
     };
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, end);
+    return fingers;
   };
   bindHold(btnBoost, v => { boostHeld = v; }, 'ShiftLeft');
   bindHold(btnJump, v => { jumpHeld = v; }, 'Space');
   bindHold(btnDescend, v => { descendHeld = v; }, 'ControlLeft');
 
-  const drive = driveControls(st, rootEl, actionsEl, mk, bindHold, cap, clearVirtualInputs, () => { lastSig = ''; refreshContextLabels(); });
+  const drive = driveControls(st, rootEl, actionsEl, mk, bindHold, cap, buzz, clearVirtualInputs, () => { lastSig = ''; refreshContextLabels(); });
   const style = mk('link', { rel: 'stylesheet', href: new URL('./drive.css', import.meta.url).href });
   D.head?.append(style);
 
@@ -214,6 +218,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
 
   function setEnabled(next, quiet = false) {
     enabled = !!next;
+    if (enabled && D.pointerLockElement) D.exitPointerLock?.();
     if (!enabled) { clearVirtualInputs(); drive.show(false); }
     syncClasses(); lastSig = ''; refreshContextLabels();
     if (enabled && !lowSpecActive) {
@@ -229,12 +234,12 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     if (fps < 28) { if (++lowStreaks >= 2) applyLowSpecSafeguard('low-fps', false); } else lowStreaks = 0;
     return lowSpecActive;
   };
-  function update(dt) {
+  function update(dt, frameTime = dt) {
     if (disposed) return;
     if ((adoptT -= dt) <= 0) { adoptT = 1; for (const b of D.querySelectorAll('body > .mb-ext')) ctxEl.append(b); }
     if (enabled && st) {
       if ((drive.held || vKeys.size) && (D.body.classList.contains('ui-modal') || D.body.classList.contains('photo-mode'))) clearVirtualInputs();
-      syncKeys(); refreshContextLabels();
+      syncKeys(); refreshContextLabels(); drive.update(frameTime);
       if (lowSpecActive && renderer?.getPixelRatio() > 1) renderer.setPixelRatio(Mn(window.devicePixelRatio || 1, 1));
     }
     if (!lowSpecActive && enabled && dt > 0 && dt < .25) {

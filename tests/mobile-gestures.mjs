@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 
 class Element extends EventTarget {
-  style = {};
+  style = { setProperty(k, v) { this[k] = v; } };
   classList = { toggle() {}, add() {}, remove() {}, contains() { return false; } };
   append() {}
   prepend() {}
@@ -12,7 +12,7 @@ class Element extends EventTarget {
 const page = new EventTarget();
 Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), {
-    body: new Element(), createElement: () => new Element(), getElementById: () => null,
+    body: new Element(), querySelectorAll: () => [], createElement: () => new Element(), getElementById: () => null,
   }),
   location: { search: '?touch=1' }, innerWidth: 390, innerHeight: 844,
   addEventListener: page.addEventListener.bind(page),
@@ -73,28 +73,95 @@ wheel.getBoundingClientRect = () => ({ left: 0, top: 0, width: 120, height: 120 
 wheel.onpointerdown(event(9, 0, 60));
 gas.onpointerdown(event(10));
 wheel.onpointermove(event(9, 60, 0));
-approx(st.touchDrive.steer, 90 / 110);
+const sweep = (90 - 2) / (110 - 2);
+approx(st.touchDrive.steer, sweep * (.6 + .4 * sweep));
 assert.equal(st.touchDrive.gas, true);
 wheel.onpointermove(event(9, 120, 60));
 approx(st.touchDrive.steer, 1);
 release(wheel, 9, 'lostpointercapture');
 approx(st.touchDrive.steer, 0);
 assert.equal(st.touchDrive.gas, true);
+approx(st.touchDrive.throttle, .4);
+ui.update(.05, .09);
+approx(st.touchDrive.throttle, .7);
+ui.update(.05, .09);
+approx(st.touchDrive.throttle, 1);
+gas.onpointermove(event(10, 0, 3));
+approx(st.touchDrive.throttle, 1);
+gas.onpointermove(event(10, 0, 21.5));
+approx(st.touchDrive.throttle, .5);
+gas.onpointermove(event(10, 0, 0));
+ui.update(.05, .18);
+approx(st.touchDrive.throttle, 1);
 release(gas, 10);
+approx(st.touchDrive.throttle, 0);
 brake.onpointerdown(event(11));
+approx(st.touchDrive.brakePressure, .7);
+ui.update(.04);
+approx(st.touchDrive.brakePressure, .85);
+ui.update(.04);
+approx(st.touchDrive.brakePressure, 1);
 st.car.speed = 0;
-assert.ok(st.touchDrive.brake && !st.touchDrive.reverse);
+brake.onpointerdown(event(19));
 release(brake, 11);
+brake.onpointermove(event(19, 0, 20));
+brake.onpointermove(event(19, 0, 41.5));
+approx(st.touchDrive.brakePressure, .5);
+assert.ok(st.touchDrive.brake && !st.touchDrive.reverse);
+release(brake, 19);
 brake.onpointerdown(event(12));
 assert.ok(st.touchDrive.reverse);
-mode.onclick(event(13));
+const tap = { ...event(13), pointerType: 'touch', timeStamp: 1200 };
+mode.onpointerdown(tap);
+mode.onpointerup(tap);
+mode.onclick({ ...tap, detail: 1, timeStamp: 1300 }); // synthetic click should not toggle twice
 assert.equal(st.touchDrive, null);
 assert.ok(gas.hidden && wheel.hidden);
 mode.onclick(event(14));
-assert.deepEqual(st.touchDrive, { steer: 0, gas: false, brake: false, reverse: false });
+assert.deepEqual(st.touchDrive, { steer: 0, gas: false, brake: false, reverse: false, throttle: 0, brakePressure: 0 });
 gas.onpointerdown(event(15));
 page.dispatchEvent(new Event('blur'));
 assert.equal(st.touchDrive.gas, false);
+// A small tremor is filtered. Crossing the hub must not produce a full turn.
+wheel.onpointerdown(event(20, 60, 0));
+wheel.onpointermove(event(20, 61, 0));
+approx(st.touchDrive.steer, 0);
+wheel.onpointermove(event(20, 60, 120));
+approx(st.touchDrive.steer, 0);
+release(wheel, 20);
+wheel.onpointerdown(event(21, 60, 60));
+wheel.onpointermove(event(21, 0, 60));
+approx(st.touchDrive.steer, -1);
+release(wheel, 21);
+release(wheel, 21, 'lostpointercapture');
+ui.update(.04); ui.update(.04);
+const halfway = st.touchDrive.steer;
+assert.ok(halfway < -.1 && halfway > -.25);
+wheel.onpointerdown(event(22, 60, 0));
+ui.update(.08);
+approx(st.touchDrive.steer, halfway); // re-grab without a jump
+release(wheel, 22);
+ui.update(.04, .16);
+approx(st.touchDrive.steer, 0);
+wheel.onpointerdown(event(23, 60, 60));
+wheel.onpointermove(event(23, 120, 60));
+release(wheel, 23, 'pointercancel');
+approx(st.touchDrive.steer, 0);
+wheel.onpointerdown(event(24, 60, 60));
+wheel.onpointermove(event(24, 120, 60));
+release(wheel, 24);
+st.car.ai = {};
+ui.update(.016);
+approx(st.touchDrive.steer, 0);
+wheel.onpointerdown(event(25, 60, 60));
+wheel.onpointermove(event(25, 0, 60));
+ui.update(.016);
+approx(st.touchDrive.steer, -1); // active steering still requests manual takeover
+ui.setEnabled(false, true);
+document.pointerLockElement = {};
+document.exitPointerLock = () => { document.pointerLockElement = null; };
+ui.setEnabled(true, true);
+assert.equal(document.pointerLockElement, null);
 ui.dispose();
 assert.equal(st.touchDrive, null);
 assert.equal(keys.size, 0);

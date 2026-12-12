@@ -283,7 +283,7 @@ addEventListener('pointerdown', () => suitCine.on && suitCine.skip(), true); // 
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
 const canvas = renderer.domElement; let drag = null;
-canvas.addEventListener('click', () => { if (suitCine.on) return suitCine.skip(); if (!D.pointerLockElement && !R.community?.open && !R.search?.open && !avatar.wardrobeOpen && !subway.modalOpen && !quests?.open && !R.racing?.modalOpen && !R.npc?.open) canvas.requestPointerLock?.()?.catch?.(() => {}); });
+canvas.addEventListener('click', () => { if (suitCine.on) return suitCine.skip(); if (!tch() && !D.pointerLockElement && !R.community?.open && !R.search?.open && !avatar.wardrobeOpen && !subway.modalOpen && !quests?.open && !R.racing?.modalOpen && !R.npc?.open) canvas.requestPointerLock?.()?.catch?.(() => {}); });
 canvas.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; }); addEventListener('mouseup', () => { drag = null; });
 addEventListener('mousemove', e => {
   const [dx, dy] = D.pointerLockElement === canvas ? [e.movementX, e.movementY] : drag ? [e.clientX - drag[0], e.clientY - drag[1]] : [0, 0];
@@ -569,7 +569,7 @@ setP(1);
 $(HP[18]).textContent = fmt(UI.st[5], { b: manifest.stats.buildings.toLocaleString(), c: manifest.stats.chunkCount, k: Mr((manifest.stats?.initialBootBytes || manifest.stats?.initial3x3Bytes || 0) / 1024), m: Mr(performance.now() - bootT0) });
 const stBtn = $(HP[17]); stBtn.style.display = 'block';
 stBtn.onclick = () => {
-  $(HP[16]).style.display = 'none'; canvas.requestPointerLock?.()?.catch?.(() => {});
+  $(HP[16]).style.display = 'none'; if (!tch()) canvas.requestPointerLock?.()?.catch?.(() => {});
   // 폰에서 저장된 아바타가 없으면 바로 받지 않고 8초 뒤에 기본 코디를 입힌다 (예전엔 끝까지 안 받아 깃들지 않은 '나'가 파란 기본 몸으로 남았다)
   try { if (!isCL || localStorage.getItem(LSK[7])) avatar.ensureReady(); else setTimeout(() => avatar.ensureReady(), 8e3); } catch {}
   // 시작 직후 모듈 생성이 한 프레임에 몰려 멈추지 않게 180 ms 간격으로 차례로 시작한다

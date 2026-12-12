@@ -11,9 +11,9 @@ body.ui-modal :is(#mb-wheel, #mb-drive-mode) { visibility: hidden; }
 #mb-wheel i {
   display: block; position: absolute; inset: 0; border-radius: 50%; border: 12px solid #111c2ee0;
   box-shadow: inset 0 0 0 2px #eeeeee99, 0 0 0 2px #cbd5e1b0, 0 4px 14px #0006;
-  pointer-events: none; transition: transform .18s ease-out;
+  pointer-events: none;
 }
-#mb-wheel.held i { transition: none; border-color: #142438; box-shadow: inset 0 0 0 2px #66ddff, 0 0 0 2px #cbd5e1; }
+#mb-wheel.held i { border-color: #142438; box-shadow: inset 0 0 0 2px #66ddff, 0 0 0 2px #cbd5e1; }
 #mb-wheel i::before, #mb-wheel i::after { content: ''; position: absolute; left: 50%; transform: translateX(-50%); }
 #mb-wheel i::before { top: -13px; width: 7px; height: 14px; border-radius: 2px; background: #54e0ff; }
 #mb-wheel i::after { top: 30%; width: 40%; height: 40%; border-radius: 50%; background: #182637; box-shadow: inset 0 0 0 2px #9eacbe; }
@@ -44,8 +44,14 @@ body.ui-modal :is(#mb-wheel, #mb-drive-mode) { visibility: hidden; }
 .mb-pedal::before { content: ''; display: block; margin: 0 auto 5px; width: 62%; height: 21px; background: repeating-linear-gradient(#d1dded8c 0 2px, transparent 2px 6px); }
 #mb-brake { --pedal: #ff9685; }
 #mb-gas { --pedal: #60efcf; }
-.mb-pedal.held { background: var(--pedal); color: #101b2d; transform: scale(.94); }
-.mb-pedal.held::before { filter: brightness(.25); }
+.mb-pedal.held {
+  background: linear-gradient(to top, var(--pedal) var(--power), #101b2d var(--power));
+  color: white; text-shadow: 0 1px 3px black, 0 0 4px #000b;
+  transform: scale(.96);
+}
+.mb-pedal.held::before { filter: drop-shadow(0 1px 2px #000c); }
+#mb-brake.reverse { --pedal: #f6b44b; }
+#mb-brake.reverse::before { content: 'R'; background: none; font: 800 17px/21px system-ui; }
 @media (max-height: 345px) {
   body.mb-land #mb-root.mb-driving #mb-ctx { display: grid; grid-template-columns: repeat(2,46px); right: calc(198px + var(--mb-r)); }
 }
