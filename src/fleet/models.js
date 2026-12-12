@@ -1,5 +1,6 @@
 // Compact FMB1 binary runtime loader
 import * as T from '../three-ns.js';
+import { finishCar } from './exterior.js';
 import { FleetSpecs as specs } from './specs.js';
 import { getSh, mkCv, makeGeo } from '../streamer.js';
 const { min: Mn, max: Mx, abs: Ma, sign: Ms, PI } = Math, SRGB_LUT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
@@ -67,13 +68,13 @@ export const loadFleetFull = () => (fullP || (fleetP || Promise.reject(Error('fl
 export const hasFleetModel = id => !!fleetPack?.models[id];
 export const loadTrafficPack = u => trafficPack ? Promise.resolve(trafficPack) : (trafficP ??= getAb(u).then(ab => (trafficPack = parsePack(ab))));
 
-function buildNode(n, pack) {
+function buildNode(n, pack, id = n.n) {
   const o = n.g !== undefined ? new T.Mesh(pack.getGeo(n.g), getMat(n.m || 0)) : new T.Group();
   if (n.n) o.name = n.n; if (n.v === 0) o.visible = false;
-  if (o.isMesh) { o.castShadow = !!n.cs; o.receiveShadow = true; o.userData.sharedGeo = true; }
+  if (o.isMesh) { o.material = finishCar(o.material, o.geometry, id, n); o.castShadow = !!n.cs; o.receiveShadow = true; o.userData.sharedGeo = true; }
   if (n.p) o.position.set(...n.p); if (n.r) o.rotation.set(...n.r); if (n.s) o.scale.set(...n.s);
   if (n.u) Object.assign(o.userData, n.u);
-  if (n.c) for (const ch of n.c) o.add(buildNode(ch, pack));
+  if (n.c) for (const ch of n.c) o.add(buildNode(ch, pack, id));
   return o;
 }
 

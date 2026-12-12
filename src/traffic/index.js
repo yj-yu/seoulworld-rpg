@@ -2,6 +2,7 @@
 import roundabouts from './roundabouts.json' with { type: 'json' };
 import * as THREE from '../three-ns.js';
 import { InstancedBufferAttribute } from 'three';
+import { finishCar } from '../fleet/exterior.js';
 import { parkedGeometry, loadTrafficPack as _loadTrafficPack } from '../fleet/models.js';
 export { setFleetSpecs } from '../fleet/specs.js';
 import { setTrafficMeta, getTrafficMeta, patchShader, colorPart } from '../props/streetlights.js';
@@ -600,7 +601,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   };
   // 바퀴 굴림: 차종 정점에서 바퀴(바닥 근처 어두운 정점, 축마다 z로 묶음)를 찾아 축 z(최대 4개), 중심 높이, 반지름, 안쪽 x를
   // 재질 uniform으로 두고, 셰이더가 aSig 소수부(바퀴 위상)만큼 바퀴 정점을 돌리고 휠에 바큇살 무늬를 그린다. 새 버퍼,텍스처 없음.
-  const wheelMat = (base, g) => {
+  const wheelMat = (base, g, name) => {
     const P = g.attributes.position, C = g.attributes.color, dk = i => !C || Mmax(C.getX(i), C.getY(i), C.getZ(i)) < 0.15, W = [];
     // 땅에 닿는 정점(y < 5 cm, 어두운 색)은 타이어뿐이라 z로 묶으면 축이 나온다. 반지름은 그 축 단면, 접지면 x 폭 안에서 땅부터 끊기지 않고 이어진 어두운 정점 높이의 절반.
     for (let i = 0; i < P.count; i++) if (P.getY(i) < 0.05 && dk(i)) W.push([P.getZ(i), Mabs(P.getX(i))]);
@@ -653,7 +654,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     m.onBeforeCompile = s => { f(s); s.uniforms.uA = uA; s.uniforms.uW = uW; s.uniforms.uZ = uZ; };
     m.uZ = uZ.value;
     m.wR = uB[1] || 0.33; m.wA = A; m.wB = wb;
-    return m;
+    return finishCar(m, g, name);
   };
   const busG = buildSeoulBusGeometry(), lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const signalPoleMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.42, roughness: 0.4, envMapIntensity: 1.15 });
@@ -706,7 +707,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     const rg = new THREE.BufferGeometry(), rs = new Float32Array(tot);
     for (const n in im.geometry.attributes) if (n !== 'aSig' && n !== 'aHid') rg.setAttribute(n, im.geometry.attributes[n]);
     rg.setIndex(im.geometry.index); rg.setAttribute('aSig', new InstancedBufferAttribute(rs, 1));
-    im.rIM = makeIM(rg, wheelMat(trafficMat, rg), tot, im.name + '-lo', 1); im.wR = im.rIM.material.wR; im.wB = im.rIM.material.wB; im.rIM.sigA = rs; im.rIM.count = 0; im.visible = false;
+    im.rIM = makeIM(rg, wheelMat(trafficMat, rg, im.name), tot, im.name + '-lo', 1); im.wR = im.rIM.material.wR; im.wB = im.rIM.material.wB; im.rIM.sigA = rs; im.rIM.count = 0; im.visible = false;
     meshList.push(im);
     // 색 없는 차종도 흰색 instanceColor를 둔다: 같은 재질을 쓰는 메시끼리 셰이더 조건이 달라 매 그리기마다 프로그램을 다시 고르던 것(프레임당 할당)을 막음. 흰색이라 화면은 같다.
     for (let i = 0; i < tot; i++) im.setColorAt(i, _col.setHex(isBus ? (busCat === 'green' ? (i < 5 ? 0x249642 : 0xf0b200) : (i < 4 ? 0x1d56c4 : 0xd92b2b)) : pal ? pal[(i * 3 + k.length) % pal.length] : 0xffffff));
@@ -2497,7 +2498,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     }
     for (const im of meshList) im.instanceMatrix.needsUpdate = true;
     syncHi(px, pz);
-    const wq = wheelQ.pop(); if (wq) { wq.hi[1] = wq.hiIM.material = wheelMat(glbVehMat, wq.hi[0]); warmHidden(wq.hiIM); }
+    const wq = wheelQ.pop(); if (wq) { wq.hi[1] = wq.hiIM.material = wheelMat(glbVehMat, wq.hi[0], wq.name); warmHidden(wq.hiIM); }
   }
 
   // 자동 주행(Z): 경로,차로 계획,속도 계획(IDM),조향은 번들 밖 public/traffic-ext/autopilot.js. 여기서는 그래프와 신호,장애물 격자만 빌려 준다.
