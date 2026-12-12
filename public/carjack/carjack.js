@@ -568,13 +568,15 @@ export function createCarjack(g) {
     b.block(.029, .155, .024, 0x60656a, 0, -.1, 0);
     b.add(new THREE.CylinderGeometry(.064, .078, .058, 16), 0x333840, 0, 0, .002, PI / 2);
     const wheel = b.mesh('steering-wheel');
-    wheel.position.set(0, -.376, -.534);
+    // 눈에서 계기판 아래 모서리로 향하는 시선보다 림과 조향 표식을 낮게 둔다.
+    wheel.position.set(0, -.422, -.474);
     const display = D.createElement('canvas'); display.width = 384; display.height = 128;
     const ctx = display.getContext?.('2d'), map = ctx && new THREE.CanvasTexture(display);
     if (map) { map.colorSpace = THREE.SRGBColorSpace; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter; }
     const cluster = new THREE.Mesh(new THREE.PlaneGeometry(.332, .111), new THREE.MeshBasicMaterial(map ? { map } : { color: 0x171d27 }));
-    cluster.name = 'instrument-panel'; cluster.position.set(0, -.279, -.692); cluster.rotation.x = -.33;
-    const frame = parts(); frame.block(.35, .129, .035, 0x10161f, 0, -.286, -.715, -.33);
+    cluster.name = 'instrument-panel'; cluster.position.set(0, -.224, -.692); cluster.rotation.x = -.33;
+    const frame = parts(); frame.block(.35, .129, .035, 0x10161f, 0, -.231, -.715, -.33);
+    frame.block(.326, .082, .08, 0x242a33, 0, -.314, -.718);
     grp.add(wheel, frame.mesh('instrument-housing'), cluster);
     let lastSpeed;
     function gauges(v) {

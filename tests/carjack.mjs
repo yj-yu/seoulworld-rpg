@@ -76,8 +76,19 @@ for (const [id, , length, width, height, , , kind] of fleetSpecs) {
     assert.equal(ray.intersectObject(cabin, true).length, 0, id + ' clear view');
   }
   const panel = cabin.getObjectByName('instrument-panel');
-  ray.setFromCamera(panel.getWorldPosition(v).project(camera), camera);
-  assert.equal(ray.intersectObject(cabin, true)[0]?.object.name, panel.name, id + ' readable panel');
+  // 중앙점만 검사하면 림이 숫자 상단이나 기어 표시를 가려도 통과한다.
+  const { width: w, height: h } = panel.geometry.parameters;
+  for (const steer of [0, -.5, .5, 1]) {
+    st.car.steer = steer; step();
+    for (const u of [.1, .3, .5, .7, .9]) for (const t of [.12, .25, .5, .75, .88]) {
+      const ndc = panel.localToWorld(v.set((u - .5) * w, (.5 - t) * h, 0)).project(camera);
+      const label = [id, steer, u, t].join('/');
+      assert.ok(Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1, label + ' in view');
+      ray.setFromCamera(ndc, camera);
+      assert.equal(ray.intersectObject(cabin, true)[0]?.object.name, panel.name, label + ' readable panel');
+    }
+  }
+  st.car.steer = 0;
   count++;
 }
 st.lastMouse = performance.now(); st.camYaw += .6; step();
