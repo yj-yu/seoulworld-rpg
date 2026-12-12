@@ -141,13 +141,15 @@ export function createStreetlights({ scene, manifest, heightAt, coverAt, streame
   const matrix = new THREE.Matrix4(), scratches = [createStreetlightPlacementScratch(), createStreetlightPlacementScratch()];
   let scrI = 0, job = null;
   const isBlocked = createPropBlocker({ manifest, streamer, coll }), tiltPool = createTiltPool({ streamer, heightAt, coverAt });
+  // [BLDG-B] pavement at a lamp foot (collider kind 2), for c3 roads with no sidewalk ribbon (streetlight-placement.js pavedAt)
+  const pavedAt = coll?.kindAt ? (x, z) => coll.kindAt(x, z) === 2 : null;
   let bx, bz, lastCommit, lastLit, sinceRebuild = Infinity, disposed = false, radius = 0, placedLamps = [], version = 0;
 
   // 다시 놓기는 여러 프레임(프레임당 3 ms)에 나눠 계산하고 다 되면 한 프레임에 바꿔 단다(차 속도로 달리면 0.5 초마다 40 ms쯤 멈췄다).
   // requestAnimationFrame이 없거나(node 시험) 처음이면 바로 끝낸다
   function rebuild(x, z, sync) {
     scrI ^= 1;
-    job = { x, z, g: placeStreetlightsSteps({ roads: [...streamer.roadWaysAround(x, z, radius + 60), ...(zones?.litRoads?.() ?? [])], cx: x, cz: z, R: radius, maxCount, heightAt, coverAt, isBlocked, requireSidewalk: true }, scratches[scrI]) };
+    job = { x, z, g: placeStreetlightsSteps({ roads: [...streamer.roadWaysAround(x, z, radius + 60), ...(zones?.litRoads?.() ?? [])], cx: x, cz: z, R: radius, maxCount, heightAt, coverAt, isBlocked, requireSidewalk: true, pavedAt }, scratches[scrI]) };
     stepJob(sync ? Infinity : 3);
   }
   function stepJob(ms) {

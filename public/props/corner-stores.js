@@ -15,6 +15,7 @@
 // 메시 2개(DC +2, 빈 동안 숨김): 0 단위 상자(틀,기둥,간판 함,바닥,냉동고, instanceColor), 1 면. 충돌체 없음. 셰이더 고침 없음
 // 올린 뒤에는 캔버스 픽셀을 놓는다(다시 그리지 않는 고정 아틀라스, iOS에서는 캔버스가 GPU 메모리를 따로 잡는다)
 const relCv = t => (t && (t.onUpdate = () => { t.onUpdate = null; if (t.image) t.image.width = t.image.height = 1; }), t);
+import { isDowntownEdge } from './town-fronts.js';
 export function make(L) {
   const { THREE, createStreetProps, pip, hash, isBldg, mergeParts, warm, run } = L;
   const { max: Mmax, min: Mmin, hypot: Mhypot, atan2: Matan2, floor: Mfloor } = Math;
@@ -55,7 +56,8 @@ export function make(L) {
         const g = Mmin(H(mx + nx * 0.6, mz + nz * 0.6), H(ax + nx * 0.6, az + nz * 0.6), H(P[j * 2] + nx * 0.6, P[j * 2 + 1] + nz * 0.6)), hh = b.top - g;
         if (hh < 3.6 || hh > 20) continue;
         // town-fronts가 가게를 단 변(같은 판정: 높이 2.8~8.5m, 바깥 1.5~6m에 등급 1~4 길, 변 해시 < 0.75)은 그쪽 몫
-        if (hh <= 8.5 && hash(mx * 1.37 + 3, mz * 1.91 - 5) < 0.75 && [1.5, 3, 4.5, 6].some(d => rd(mx + nx * d, mz + nz * d, 0, 4, 1, 1))) continue;
+        // town-fronts 도심 상가 거리 1층(isDowntownEdge, 같은 길 판정)도 그쪽 몫
+        if ((hh <= 8.5 && hash(mx * 1.37 + 3, mz * 1.91 - 5) < 0.75 || isDowntownEdge(b, hh, mx, mz, bf, hash)) && [1.5, 3, 4.5, 6].some(d => rd(mx + nx * d, mz + nz * d, 0, 4, 1, 1))) continue;
         st.cand++;
         const ck = Mfloor(mx / CELL) + ',' + Mfloor(mz / CELL), hv = hash(mx * 1.13 + 7, mz * 0.87 - 3), cur = best.get(ck);
         if (!cur || hv < cur.hv) best.set(ck, { hv, b, ax, az, ux, uz, nx, nz, L0, g, hh, mx, mz });

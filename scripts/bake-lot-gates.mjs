@@ -6,7 +6,8 @@
 //   already there: the parked tiles of public/data/parked-tiles.json (read only).
 // ESTIMATED: OSM has no gate positions for these lots. A gate is put where the lot outline comes nearest a road (0 to GAP_MAX m from the
 //   carriageway, the side of the lot the road is on), with a straight aisle (AISLE_HW m each side) running into the lot square to the
-//   road or turned up to 46 degrees (ROT), and nose-in stalls (STALL_W x STALL_L m) on both sides of it. Every aisle point and stall corner lies inside the lot outline,
+//   road or turned up to 46 degrees (ROT; [BLDG-A] V59 also turned to run along or across the lot outline's longest edge, preferred by
+//   ALIGN_BONUS: an aisle at an angle to the drawn asphalt left the cars looking parked at random, gpu-a shots-1213-p 2), and nose-in stalls (STALL_W x STALL_L m) on both sides of it. Every aisle point and stall corner lies inside the lot outline,
 //   AISLE_HW / 0.5 m off buildings and 3 m off parked cars; the link from the kerb lane to the gate crosses no building and no parked car.
 //   Then the runtime ways (lot-gates.js wayIn, wayOut) are walked every 1 m with a car body (rest-stops.js foot): a kerb lane is cut short
 //   before a pose that touches a building or a parked car more than 20 m from the gate (at least 50 m kept), a stall whose ways touch one
@@ -27,7 +28,7 @@ import { poseAt, foot } from '../public/traffic-ext/rest-stops.js';
 const ROOT = path.resolve(import.meta.dirname, '..'), OUT = path.join(ROOT, 'public/data/lot-gates.json');
 export const GAP_MAX = 20, AISLE_HW = 3, AISLE_MAX = 32, STALL_W = 2.5, STALL_L = 5, STALL_0 = 7, APP = 130, EXIT = 130, STEP = 5, LANE = 1.7, LOTS_PER = 3, MIN_STALLS = 6;
 const STATIONS = [['busan-station', '부산역'], ['dongdaegu-station', '동대구역'], ['daejeon-station', '대전역'], ['gwangju-songjeong-station', '광주송정역']];
-const ROT = [0, 0.4, -0.4, 0.8, -0.8];
+const ROT = [0, 0.4, -0.4, 0.8, -0.8], ALIGN_BONUS = 25;
 const r1 = v => Math.round(v * 10) / 10, r3 = v => Math.round(v * 1000) / 1000;
 
 // parked cars (all parked tile sets) around a point: [x, z]
@@ -102,6 +103,8 @@ function fitWays(cand, B, nearPk) {
 }
 
 function lotGate(P, cls) {
+  // the outline's longest edge direction (lx0, lz0)
+  let lx0 = 1, lz0 = 0; for (let i = 0, bl = 0; i < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, bz - az); if (l > bl) { bl = l; lx0 = (bx - ax) / l; lz0 = (bz - az) / l; } }
   const F = P.flat(), xs = P.map(p => p[0]), zs = P.map(p => p[1]), { B, R } = around(Math.min(...xs) - 150, Math.min(...zs) - 150, Math.max(...xs) + 150, Math.max(...zs) + 150);
   const pk = parkedNear((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2 + 160);
   const nearPk = (x, z, d) => pk.some(([a, b]) => Math.hypot(a - x, b - z) < d);
@@ -122,7 +125,10 @@ function lotGate(P, cls) {
       if ((qx - rx) * -tz + (qz - rz) * tx < 0) { tx = -tx; tz = -tz; }
       // the gate: on the outline (at least 0.5 m off the carriageway); the aisle heads into the lot, square to the road or turned by ROT
       const nx = -tz, nz = tx, g0x = rx + nx * Math.max(gd, g.hw + 0.5), g0z = rz + nz * Math.max(gd, g.hw + 0.5);
-      for (const rot of ROT) {
+      // the turns that line the aisle up with the outline's longest edge (along or across it), within 46 degrees of the road normal
+      const ea = Math.atan2(lx0, lz0), na = Math.atan2(nx, nz), AL = [];
+      for (let k = 0; k < 4; k++) { let d = ea + k * Math.PI / 2 - na; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) <= 0.81) AL.push(Math.round(d * 1e4) / 1e4); }
+      for (const rot of [...ROT, ...AL]) {
       const wx = nx * Math.cos(rot) + tx * Math.sin(rot), wz = nz * Math.cos(rot) + tz * Math.sin(rot), lx = -wz, lz = wx;
       // aisle depth: from 2 m in, both aisle edges and the centre inside the lot, off buildings and parked cars
       let D = 0;
@@ -148,7 +154,7 @@ function lotGate(P, cls) {
       if ([...wIn, ...wOut].some(([x, z]) => inBld(x, z, B, 0))) { no('lane'); continue; }
       const cand = fitWays({ c: g.c, g0: [g0x, g0z], w: [wx, wz], D, S, wIn, wOut }, B, nearPk);
       if (!cand) { no('ways'); continue; }
-      cand.score = cand.S.length * 10 - (gd - g.hw) - g.c;
+      cand.score = cand.S.length * 10 - (gd - g.hw) - g.c + (AL.includes(rot) ? ALIGN_BONUS : 0); cand.aligned = AL.includes(rot);
       if (!best || cand.score > best.score) best = cand;
       }
     }
@@ -173,7 +179,7 @@ for (const [id, kind, x, z, L] of src) {
   }
   got.sort((a, b) => b.g.S.length / (1 + b.d / 300) - a.g.S.length / (1 + a.d / 300) || a.way - b.way);
   for (const { way, g } of got.slice(0, LOTS_PER)) used.add(way), lots.push([way, si, g.c, g.g0.map(r1), g.w.map(r3), g.D, g.S.map(([a, b, y]) => [r1(a), r1(b), r3(y)]), g.wIn.map(p => p.map(r1)), g.wOut.map(p => p.map(r1))]);
-  console.log(`[lot-gates] ${id}: ${L.length} lots, ${got.length} with a gate, kept ${Math.min(LOTS_PER, got.length)} (${got.slice(0, LOTS_PER).map(o => `${o.way} ${o.g.S.length} stalls c${o.g.c} ${Math.round(o.d)} m`).join(', ')})`);
+  console.log(`[lot-gates] ${id}: ${L.length} lots, ${got.length} with a gate, kept ${Math.min(LOTS_PER, got.length)} (${got.slice(0, LOTS_PER).map(o => `${o.way} ${o.g.S.length} stalls c${o.g.c} ${Math.round(o.d)} m${o.g.aligned ? ' aligned' : ''}`).join(', ')})`);
 }
 const out = JSON.stringify({ src: 'OpenStreetMap amenity=parking (ODbL) at the big KTX stations and markets; gate, aisle, stalls and lanes estimated (scripts/bake-lot-gates.mjs)', sites, lots }) + '\n';
 if (process.argv.includes('--check')) { const ok = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === out; console.log(`[lot-gates] --check: ${ok ? 'same' : 'MISMATCH'}`); process.exit(ok ? 0 : 1); }
