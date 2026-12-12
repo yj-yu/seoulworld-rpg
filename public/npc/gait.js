@@ -5,7 +5,7 @@ import { stepWalkPhase } from './core.js';
 export function stepGait(a, distance, dt, moving, idleMode = 0) {
   const v = moving && dt > 0 ? distance / dt : 0;
   const old = a.gaitMode;
-  const run = a.activity === 'exercise_run' || v > (old === 2 ? 2.25 : 2.65);
+  const run = v > (old === 2 ? 2.25 : 2.65) || (old === 2 && !distance && a._pace > 2.25);
   const mode = moving ? (run ? 2 : 1) : idleMode;
   if (old !== mode && old != null) {
     a.fadeMode = old;
