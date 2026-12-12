@@ -73,13 +73,13 @@ function r11Lit(sd, bay, row, kind, todId) {
   if (kind === 2) return step(t45Sample(sd, bay, row), ur[3] * mix(0.26, 1, d2));
   if (kind === 1) {
     const base = mix(ur[2], 0.24, S(0.7, 1, uN)) * (0.78 + 0.44 * bH) * mix(0.22, 1, d2);
-    const fh = t45Sample(sd, -11, row), flM = fh < 0.26 ? 0.22 : fh < 0.66 ? 0.95 : 1.68;
+    const fh = t45Sample(sd, -11, row), flM = fh < 0.26 ? 0.14 : fh < 0.66 ? 0.91 : 1.78;
     const p = clamp(base * flM, 0, 0.92);
     const sh = t45Sample(sd, Math.floor(bay / 3), row + 73), wh = t45Sample(sd, bay, row);
     return sh < p ? step(wh, 0.86) : step(wh, p * 0.22);
   }
   const base = (ur[0] + ur[1] * bH) * mix(0.28, 1, d2);
-  const fh = t45Sample(sd, -7, row), p = clamp(base * (0.80 + 0.40 * fh), 0, 0.88);
+  const fh = t45Sample(sd, -7, row), p = clamp(base * (0.70 + 0.60 * fh), 0, 0.88);
   const uh = t45Sample(sd, bay >> 1, row + 41), wh = t45Sample(sd, bay, row);
   return uh < p ? step(wh, 0.82) : step(wh, p * 0.20);
 }
@@ -94,7 +94,7 @@ function r11Col(sd, bay, row, kind, todId) {
     const c = ct < 0.52 ? [0.90, 0.95, 1.0] : ct < 0.82 ? [1.0, 0.89, 0.70] : [1.0, 0.74, 0.44];
     return mix3([1.0, 0.86, 0.64], c, dw);
   }
-  const th = t45Sample(sd, bay >> 1, row + 131), wt = t45Sample(sd, bay, row + 211), ct = fract(th * 0.65 + wt * 0.75);
+  const th = t45Sample(sd, bay >> 1, row + 131), wt = t45Sample(sd, bay, row + 211), ct = wt < 0.72 ? th : fract(th + wt);
   const c = ct < 0.34 ? [0.92, 0.95, 1.0] : ct < 0.64 ? [1.0, 0.82, 0.56] : ct < 0.93 ? [1.0, 0.64, 0.30] : [0.68 * 0.62, 0.80 * 0.62, 1.0 * 0.62];
   return mix3([1.0, 0.80, 0.52], c, dw);
 }
@@ -203,3 +203,34 @@ console.log('[PASS] R11 night window diversity, clustering, multi-temp palette &
     shop: +(shopGain(nSun, todMap.sunset.shopGlow) / shopGain(nNight, todMap.night.shopGlow)).toFixed(2),
   },
 });
+
+// Adjacent windows of one flat usually share a light source. Separate flats remain independent.
+// Compare the previous independent mix and the grouped palette over the same cells.
+const family = t => t < .34 ? 0 : t < .64 ? 1 : t < .93 ? 2 : 3;
+let same = 0, oldSame = 0, next = 0;
+const pairs = 32 * 24 * 8;
+for (let sd = 0; sd < 32; sd++) for (let row = 0; row < 24; row++) for (let b = 0; b < 16; b += 2) {
+  const old = i => family(fract(t45Sample(sd, i >> 1, row + 131) * .65 + t45Sample(sd, i, row + 211) * .75));
+  const color = i => r11Col(sd, i, row, 0, 'night')[2];
+  same += color(b) === color(b + 1);
+  oldSame += old(b) === old(b + 1);
+  next += color(b + 1) === color(b + 2);
+}
+assert.ok(same > oldSame + .25 * pairs && same < .8 * pairs && next < .4 * pairs);
+for (const sec of ['px', 'wall', 'shop']) {
+  const fn = getHook(sec, 'common');
+  assert.ok(fn.includes('ct=wt<.72?th:fract(th+wt)') && fn.includes('base*(.70+.60*fh)'));
+  assert.ok(fn.includes('flM=fh<.26?.14:fh<.66?.91:1.78'));
+}
+assert.ok(shopCol.includes('shTemp=h8;') && shopEmis.includes('sCt=shTemp'));
+const far = shaders.hlod[2];
+assert.ok(far.startsWith('if(uNight>.16)') && far.includes('floor(hP.y)'));
+assert.ok(!/texture|uTime|cameraPosition/.test(far));
+assert.ok(far.includes('mix(.3808*hRate,step(hR,hRate+.28*(hFl-.5))*hG,hA)'));
+let duty = 0;
+for (let b = 0; b < 100; b++) for (let floor = 0; floor < 40; floor++) {
+  const block = (b + .5) / 100, band = fract((floor + 17) * (block + .31));
+  duty += clamp(.12 + .26 * block + .28 * (band - .5), 0, 1);
+}
+assert.ok(Math.abs(duty / 4000 - .25) < .005);
+console.log('[PASS] same flat color agreement', oldSame / pairs, 'to', same / pairs, 'neighbor', next / pairs, 'distant lit share', duty / 4000);
