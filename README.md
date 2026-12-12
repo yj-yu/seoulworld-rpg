@@ -4,9 +4,13 @@
 [![Open Data](https://img.shields.io/badge/Data_%26_Assets-ODbL%2C_CC0%2C_CC_BY%2C_KOGL-10b981.svg)](docs/ASSETS.md)
 [![PRs Welcome](https://img.shields.io/badge/PRs_%26_Local_Spots-Welcome-f59e0b.svg)](CONTRIBUTING.md)
 
-[English](#korea-world-rpg) | [한국어](#한국어)
+[English](#korea-openworld-opensource-project-ko-op-korea) | [한국어](#한국어)
 
-A project to build a virtual South Korea you can walk around in your web browser.
+[Play in your browser](https://yj-yu.github.io/koreaworld-rpg/?lang=en) | [한국어로 플레이](https://yj-yu.github.io/koreaworld-rpg/?lang=ko) | [Project gallery](https://yj-yu.github.io/koreaworld-rpg/project/)
+
+Start on a sidewalk in Seoul. Watch two pedestrians make room for each other, then open the citizen dashboard from the menu. Pick a citizen and compare what they are doing with what comes next. Who is heading home when the rest of the city goes to work?
+
+[Explore the simulation and reproduce the checks](https://yj-yu.github.io/koreaworld-rpg/project/#street) for walking, daily routines and the roads along the Han River.
 
 Where it is heading, in one line: a simulator pushed as far as it will go, one that helps you understand yourself and understand the world. People in this Korea work, shop, get lonely and find friends again, on top of real maps and public statistics. You step into someone's day, and as you play you learn how the country actually runs and what kind of choices you make in it. The world is made by people and AI together, and in the long run we want an AI server to run the simulation and keep it true to life as new data comes in. Wherever the game differs from reality, in how it looks or in how it plays, AI keeps finding the gap and fixing it. That is the standard for all work here: even in a game, everything should be realistic. Hardware has limits, and finding and proposing ways to stay realistic within them is part of the project's purpose too. More in [docs/VISION.md](docs/VISION.md).
 
@@ -28,9 +32,7 @@ That is why we don't want to build it alone. The people who know a neighborhood 
 
 Everything we make is public by default. Code is MIT, and data follows the license of its source. As long as you cite us or credit the source, you are welcome to build your own city or project on top of this repository, or use it in research and teaching. What we keep as a principle is that what we build together goes back to everyone.
 
-Project page, regenerated automatically with each major update:
-https://yj-yu.github.io/koreaworld-rpg/project/
-(screenshots, social simulation results, data sources, BibTeX)
+The [project page](https://yj-yu.github.io/koreaworld-rpg/project/) includes screenshots, social simulation results, data sources and BibTeX.
 
 Play on Hugging Face: https://huggingface.co/spaces/yj2218/ko-op
 
@@ -112,7 +114,11 @@ If you also use the map and terrain data, please credit the original providers l
 
 # 한국어
 
-웹 브라우저에서 걸어 다닐 수 있는 가상 대한민국을 만드는 프로젝트입니다.
+[한국어로 플레이](https://yj-yu.github.io/koreaworld-rpg/?lang=ko) | [프로젝트 사진 보기](https://yj-yu.github.io/koreaworld-rpg/project/)
+
+서울의 보도에서 마주 오는 두 사람이 어떻게 길을 비켜 주는지 지켜보세요. 메뉴에서 시민 상황판을 열고 한 사람을 골라 지금 하는 일과 다음 일정을 비교해 보세요. 남들이 출근할 때 집으로 돌아가는 사람은 누구일까요?
+
+[거리에서 확인하는 시뮬레이션](https://yj-yu.github.io/koreaworld-rpg/project/#street-ko)에서 보행과 일과, 한강변 도로를 어떻게 검증하는지 살펴볼 수 있습니다.
 
 가려는 곳을 한 줄로 말하면, 나를 이해하고 세상을 이해하게 되는, 끝까지 밀어붙인 시뮬레이터입니다. 실제 지도와 공공 통계 위에서 이 한국의 사람들은 일하고, 장을 보고, 외로워하고, 다시 친구를 만납니다. 당신은 누군가의 하루에 깃들어 지내며 이 나라가 실제로 어떻게 돌아가는지, 그 안에서 내가 어떤 선택을 하는 사람인지 알게 됩니다. 이 세계는 사람과 AI가 함께 만들고, 길게 보면 AI 서버가 시뮬레이션을 돌리며 새 데이터에 맞춰 실제처럼 흘러가도록 지키게 하려 합니다. 게임이 실제와 다르면, 겉모습이든 플레이든, AI가 그 차이를 찾아 끊임없이 고쳐 나갑니다. 이것이 모든 작업의 기준입니다. 게임이어도 모든 것이 사실적이어야 합니다. 하드웨어 한계는 있지만, 그 안에서 사실감을 지킬 방법을 찾고 제안하는 것도 이 프로젝트의 목적입니다. 자세한 내용은 [docs/VISION.md](docs/VISION.md)에 있습니다.
 
@@ -133,9 +139,7 @@ If you also use the map and terrain data, please credit the original providers l
 
 만든 것은 모두 공개를 원칙으로 합니다. 코드는 MIT, 데이터는 출처의 라이선스를 그대로 따릅니다. 인용하거나 출처만 밝힌다면, 누군가 이 저장소를 기반으로 자기 도시나 프로젝트를 만들어도 좋고, 연구나 수업에 써도 좋습니다. 함께 만든 결과가 다시 모두의 것이 되는 것이 지키고 싶은 원칙입니다.
 
-AI 프로젝트 소개 페이지, 주요 업데이트 마다 자동으로 생성됩니다.
-https://yj-yu.github.io/koreaworld-rpg/project/ 
-(스크린샷, 사회 시뮬레이션 결과, 데이터 출처, BibTeX)
+[프로젝트 소개 페이지](https://yj-yu.github.io/koreaworld-rpg/project/)에서 게임 화면, 사회 시뮬레이션 결과, 데이터 출처와 BibTeX를 확인할 수 있습니다.
 
 허깅페이스에서 플레이: https://huggingface.co/spaces/yj2218/ko-op
 
