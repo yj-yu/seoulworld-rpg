@@ -1,8 +1,9 @@
 // 범용 근접 스트리밍 특화 구역 로더 & 서울 4대 캠퍼스 건축 컴파일러
 import * as THREE from './three-ns.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, assetUrl, bounds, nightUniform } from './streamer.js';
+import { heightAt, sampleTri, assetUrl, bounds, nightUniform } from './streamer.js';
 import { disposeObject3D, warmObj, dropCpu } from './zero-hitch.js';
+import { loadGlbGeometries } from './glb-lite.js';
 import earcut from './earcut.js';
 
 const { min: Mn, max: Mx, floor: Mf, round: Mr, ceil: Mc, sin: Ms, cos: Mcs, hypot: Mh, atan2: Ma, PI } = Math;
@@ -231,6 +232,7 @@ function addCampusGround(gCol, doc, toWorld, sampleY, needPad) {
       gCol.tri(flat[i0], y0, flat[i0 + 1], flat[p1], y1, flat[p1 + 1], flat[p2], y2, flat[p2 + 1], pal[0], pal[1], pal[2]);
     }
   }
+  if (doc.pavement) return;
   const [w0x, w0z] = toWorld(0, 0), [w1x, w1z] = toWorld(1, 1), scX = (w1x - w0x) || 1, scZ = (w1z - w0z) || 1;
   for (const r of doc.roads || []) {
     const cls = r[0], hw = r[1] * .5, isPed = cls >= 6, lift = isPed ? .08 : .11;
@@ -303,8 +305,11 @@ function buildProceduralCampus(doc, O, fineTrees, loadModel) {
   const ox = (lon0 - O.lon) * O.kx, oz = -(lat0 - O.lat) * O.kz, sx = 111320 * Mcs(lat0 * PI / 180) / O.kx, sz = LOCAL_KZ / O.kz;
   const toW = (dx, dz) => [ox + dx * sx, oz + dz * sz];
   const demB = bounds(), inDem = ox > demB.x0 + 120 && ox < demB.x1 - 120 && oz > demB.z0 + 120 && oz < demB.z1 - 120;
-  const sampleY = (wx, wz, dx, dz) => inDem ? heightAt(wx, wz) : (doc.hm?.v ? sampleHmGrid(doc.hm, dx ?? (wx - ox) / sx, dz ?? (wz - oz) / sz) : 45);
+  const grid = doc.relief, cover = grid && new Uint8Array(grid[0].length);
+  if (grid) for (const i of grid[6]) cover[i] = 3;
+  const sampleY = (wx, wz, dx, dz) => grid ? sampleTri(grid[0],grid[1],grid[2],grid[3],grid[4],grid[5],wx,wz,cover) : inDem ? heightAt(wx, wz) : (doc.hm?.v ? sampleHmGrid(doc.hm, dx ?? (wx - ox) / sx, dz ?? (wz - oz) / sz) : 45);
   const bCol = mkCol(true), gCol = mkCol(false), disp = [], footprints = [], treeSpots = [];
+  const detail = doc.detail, shells = detail && mkCol(true);
   const group = new THREE.Group(); group.name = `campus-procedural-${doc.id}`;
 
   (doc.buildings || []).forEach((b, bi) => {
@@ -318,7 +323,7 @@ function buildProceduralCampus(doc, O, fineTrees, loadModel) {
     }
     cx /= n; cz /= n;
     const yBase = Mn(maxY, sampleY(cx, cz) * .65 + minY * .35 + .4);
-    addExtrudedBuilding(bCol, wPts, yBase, minY, b.h, b.s || 'modern');
+    addExtrudedBuilding(detail?.names.includes(b.n) ? shells : bCol, wPts, yBase, minY, b.h, b.s || 'modern');
     footprints.push({ pts: wPts, x0: bx0, z0: bz0, x1: bx1, z1: bz1, top: yBase + b.h + 1, name: b.n || '', _zoneId: doc.id });
     if (bi % 3 === 0 && treeSpots.length < 180) {
       const dx = wPts[0] - cx, dz = wPts[1] - cz, d = Mh(dx, dz) || 1, tx = wPts[0] + dx / d * 4.8, tz = wPts[1] + dz / d * 4.8;
@@ -335,6 +340,19 @@ function buildProceduralCampus(doc, O, fineTrees, loadModel) {
     if (pl && !plateSpec) plateSpec = pl;
   }
   addCampusGround(gCol, doc, toW, sampleY, !inDem);
+  // 서울대 포장과 차선은 서울 DEM 삼각형 경계에서 잘라 두었다. 다운로드 실패 시 같은 길의 중심선으로 대체한다.
+  if (doc.pavement) loadGlbGeometries(assetUrl(doc.pavement)).then(g => g.roads).catch(() => {
+    if (dead) return;
+    const fallback = mkCol(false);
+    addCampusGround(fallback, { roads: doc.roads }, toW, sampleY, false);
+    return fallback.toGeo();
+  }).then(g => {
+    if (!g) return;
+    if (dead) return g.dispose();
+    const mesh = new THREE.Mesh(dropCpu(g), assets.groundMat);
+    mesh.receiveShadow = true;
+    group.add(mesh); disp.push(g);
+  });
   for (const a of doc.areas || []) if (/^(water|square|grass)$/.test(a.t) && a.p.length >= 6 && treeSpots.length < 220) {
     for (let i = 0; i < a.p.length && treeSpots.length < 220; i += 6) {
       const [wx, wz] = toW(a.p[i], a.p[i + 1]); treeSpots.push([wx, sampleY(wx, wz, a.p[i], a.p[i + 1]), wz, .95]);
@@ -353,6 +371,29 @@ function buildProceduralCampus(doc, O, fineTrees, loadModel) {
     const g = col.toGeo();
     if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); disp.push(g); }
   }
+  // 가까이에서만 상세 모델을 요청한다. 전송 실패와 로딩 중에는 기존 외곽선을 유지한다.
+  let updateDetail;
+  if (shells) {
+    const fallback = new THREE.Mesh(shells.toGeo(), assets.bldgMat);
+    fallback.receiveShadow = true;
+    group.add(fallback); disp.push(fallback.geometry);
+    let requested = false, model;
+    updateDetail = (pos, cut) => {
+      const near = !cut && (pos.x - ox) ** 2 + (pos.z - oz) ** 2 < 1200 ** 2;
+      if (model) {
+        model.visible = near;
+        fallback.visible = !near;
+      } else if (near && !requested) {
+        requested = true;
+        loadModel(detail.model).then(g => {
+          const p = placeZoneModel(g.scene, toW, sampleY);
+          if (dead) return p.dispose();
+          model = p.node; model.visible = false;
+          group.add(model); disp.push(p);
+        }).catch(err => console.warn(detail.model, err));
+      }
+    };
+  }
   // 존 JSON 의 trees: 자리를 지정한 나무 [x, z, 크기, 수종?] (존 로컬 m). 수종('pine' | 'zelk' | 'gink')이 있으면 청크 가로수와 같은 나무로 세우고
   // (크기 = 높이 m, attachProc), 그 나무를 쓸 수 없을 때만 여기서 캠퍼스 기본 나무로 대신한다(크기 = 높이 / 7 배율).
   for (const [lx, lz, s0 = .95, kind] of doc.trees || []) { if (kind && fineTrees) continue; const sc = kind ? s0 / 7 : s0, [wx, wz] = toW(lx, lz); treeSpots.push([wx, sampleY(wx, wz, lx, lz), wz, sc]); }
@@ -362,7 +403,7 @@ function buildProceduralCampus(doc, O, fineTrees, loadModel) {
     inst.instanceMatrix.needsUpdate = inst.receiveShadow = true; group.add(inst); disp.push(inst);
   }
   if (plateSpec) { const p = makeGatePlateMesh(plateSpec, doc.colors?.main || '#14386b'); group.add(p.mesh); disp.push(p.geo, p.mat, p.tex); }
-  return { node: group, footprints, dispose: () => { dead = true; disp.forEach(d => d.dispose()); } };
+  return { node: group, footprints, updateDetail, dispose: () => { dead = true; disp.forEach(d => d.dispose()); } };
 }
 
 const sampleHmGrid = (hm, lx, lz) => {
@@ -569,6 +610,7 @@ export function createZoneManager(scene, zones, onStatus, opts = {}) {
         const d2 = (pos.x - e.center.x) ** 2 + (pos.z - e.center.z) ** 2;
         if (!e.started && d2 < e.radius * e.radius) loadZone(e);
         else if ((e.active || e.started) && d2 > e.unloadRadius * e.unloadRadius) unloadZone(e);
+        e.procBuilt?.updateDetail?.(pos, lastCut);
       }
     },
     setTod: p => { if (sharedAssets && p) sharedAssets.bldgMat.emissiveIntensity = p.wallGlow ?? 0; },
