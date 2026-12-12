@@ -7,7 +7,10 @@ class Element extends EventTarget {
   append() {}
   prepend() {}
   remove() {}
-  setAttribute() {}
+  attrs = new Map();
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  getAttribute(k) { return this.attrs.get(k) ?? null; }
+  removeAttribute(k) { this.attrs.delete(k); }
 }
 const page = new EventTarget();
 Object.assign(globalThis, {
@@ -56,6 +59,45 @@ down(4, 120); move(4, 130);
 approx(st.camYaw, yaw - .046);
 release(look, 4);
 
+// Run is a walking-only toggle. Full stick travel alone must still allow walking.
+const boost = buttons.boost;
+const pressed = () => boost.getAttribute('aria-pressed');
+const allUp = (type = 'touchend') => page.dispatchEvent(Object.assign(new Event(type), { touches: [] }));
+const tapRun = () => {
+  boost.onpointerdown(event(35)); release(boost, 35); release(boost, 35, 'lostpointercapture');
+  boost.onclick({ detail: 1 });
+};
+assert.equal(pressed(), 'false');
+ui.setLeftStick(0, -1);
+assert.ok(keys.has('KeyW') && !keys.has('ShiftLeft') && !ui.moveVector.boost);
+tapRun();
+assert.ok(keys.has('ShiftLeft') && ui.moveVector.boost);
+ui.setLeftStick(0, 0); allUp(); ui.update(.016);
+assert.equal(pressed(), 'true');
+assert.deepEqual([...keys], ['ShiftLeft']);
+ui.setLeftStick(0, -1);
+tapRun();
+assert.ok(keys.has('KeyW') && !keys.has('ShiftLeft') && !ui.moveVector.boost);
+ui.setLeftStick(0, 0); allUp();
+boost.onpointerdown(event(36)); release(boost, 36, 'pointercancel');
+assert.equal(pressed(), 'false');
+boost.onclick({ detail: 0 });
+assert.equal(pressed(), 'true');
+page.dispatchEvent(new Event('blur'));
+assert.equal(pressed(), 'false');
+for (const reset of [ui.clearVirtualInputs, () => allUp('touchcancel'), () => {
+  document.hidden = true; document.dispatchEvent(new Event('visibilitychange')); document.hidden = false;
+}, () => { ui.setEnabled(false, true); ui.setEnabled(true, true); }]) {
+  tapRun(); allUp();
+  assert.equal(pressed(), 'true');
+  reset();
+  assert.equal(pressed(), 'false');
+  assert.ok(!keys.has('ShiftLeft'));
+}
+tapRun();
+st.mode = 'fly'; ui.refreshContextLabels();
+assert.equal(pressed(), null);
+assert.ok(!keys.has('ShiftLeft'));
 // Release only the contact that ended, even if the browser sends lost capture twice.
 buttons.boost.onpointerdown(event(5)); buttons.boost.onpointerdown(event(6));
 release(buttons.boost, 5); release(buttons.boost, 5, 'lostpointercapture');
@@ -68,6 +110,11 @@ assert.ok(keys.has('Space'));
 // A turn across the angle discontinuity and independent pedal contacts.
 st.mode = 'drive'; st.car = { speed: 8 };
 ui.refreshContextLabels();
+assert.equal(pressed(), null);
+boost.onpointerdown(event(37));
+assert.ok(keys.has('ShiftLeft'));
+release(boost, 37);
+assert.ok(!keys.has('ShiftLeft'));
 const { wheel, gas, brake, mode } = ui.elements.drive;
 wheel.getBoundingClientRect = () => ({ left: 0, top: 0, width: 120, height: 120 });
 wheel.onpointerdown(event(9, 0, 60));
@@ -162,6 +209,10 @@ document.pointerLockElement = {};
 document.exitPointerLock = () => { document.pointerLockElement = null; };
 ui.setEnabled(true, true);
 assert.equal(document.pointerLockElement, null);
+st.mode = 'walk'; ui.refreshContextLabels();
+tapRun(); st.mode = 'drive'; ui.update(.016);
+assert.equal(pressed(), null);
+assert.ok(!keys.has('ShiftLeft'));
 ui.dispose();
 assert.equal(st.touchDrive, null);
 assert.equal(keys.size, 0);

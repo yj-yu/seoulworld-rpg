@@ -26,6 +26,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   const qT = qs.get('touch'), forceLow = qs.get('lowspec') === '1';
   let gpuCache = null, enabled = qT === '1' ? true : qT === '0' ? false : !!cq.matches;
   let lowSpecActive = false, lowSpecReason = '', disposed = false, lookDrag = null, pinchDist = 0;
+  let running = false, runTap = null, lastMode;
   let boostHeld = false, jumpHeld = false, descendHeld = false, fpsT = 0, fpsN = 0, lowStreaks = 0, grace = 2, lastSig = '';
   const getGpu = () => (gpuCache ||= detectMobileGpuInfo(renderer));
   const L = { x: 0, y: 0, id: null }, pinch = new Map(), vKeys = new Set(), held = new Map();
@@ -37,6 +38,8 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   const resetFloat = () => { LEl.style.left = LEl.style.top = LEl.style.bottom = ''; LEl.classList.remove('mb-float'); };
   const clearVirtualInputs = () => {
     drive.clear();
+    runTap = null;
+    if (running) setRun(false);
     L.x = L.y = pinchDist = 0; L.id = lookDrag = null; pinch.clear();
     boostHeld = jumpHeld = descendHeld = false;
     for (const [btn, fingers] of held) { fingers.clear(); btn.classList.remove('held'); }
@@ -126,7 +129,31 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, end);
     return fingers;
   };
+  // Walking uses a persistent toggle. Flight and vehicle boost are momentary.
+  const setRun = on => {
+    running = on;
+    btnBoost.setAttribute('aria-pressed', String(on));
+    setKey('ShiftLeft', on);
+  };
   bindHold(btnBoost, v => { boostHeld = v; }, 'ShiftLeft');
+  const pressBoost = btnBoost.onpointerdown;
+  btnBoost.onpointerdown = e => {
+    if (st?.mode !== 'walk') return pressBoost(e);
+    if (!enabled || runTap) return;
+    e.stopPropagation(); cap(btnBoost, e.pointerId);
+    runTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  const toggleRun = () => {
+    if (!enabled || st?.mode !== 'walk') return;
+    buzz(); setRun(!running);
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) btnBoost.addEventListener(type, e => {
+    if (runTap?.id !== e.pointerId) return;
+    if (type === 'pointerup' && Mh(e.clientX - runTap.x, e.clientY - runTap.y) < 20) toggleRun();
+    runTap = null;
+  });
+  // Keyboard and assistive technology activate the button without a pointer.
+  btnBoost.onclick = e => { if (!e.detail) toggleRun(); };
   bindHold(btnJump, v => { jumpHeld = v; }, 'Space');
   bindHold(btnDescend, v => { descendHeld = v; }, 'ControlLeft');
 
@@ -137,7 +164,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   const syncKeys = () => {
     const { x, y } = L, m = Mh(x, y), on = m > DEAD;
     setKey('KeyW', on && y < -.28); setKey('KeyS', on && y > .28); setKey('KeyA', on && x < -.28); setKey('KeyD', on && x > .28);
-    setKey('ShiftLeft', boostHeld || (st?.mode === 'walk' && m > .92));
+    setKey('ShiftLeft', boostHeld || running);
   };
   const mkStick = (S, el, knob, maxPx, minH, onSet, onRel) => {
     const set = (nx, ny) => {
@@ -206,6 +233,12 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     const sig = `${m}|${+air}|${+cut}|${vehicles?.activeKind || vehicles?.currentSpec?.kind || vehicles?.currentId || ''}`;
     if (sig === lastSig) return;
     lastSig = sig;
+    if (lastMode !== m) {
+      if (running || runTap || boostHeld) clearVirtualInputs();
+      lastMode = m;
+      if (m === 'walk') btnBoost.setAttribute('aria-pressed', 'false');
+      else btnBoost.removeAttribute('aria-pressed');
+    }
     const dr = m === 'drive', fl = m === 'fly', wheel = drive.show(dr && !air);
     lab(btnCar, dr ? '🚶 내리기' : '🚗 차'); btnCar.classList.toggle('accent-car', dr);
     btnVehCycle.hidden = !dr; btnSubway.hidden = !cut;
@@ -238,7 +271,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
     if (disposed) return;
     if ((adoptT -= dt) <= 0) { adoptT = 1; for (const b of D.querySelectorAll('body > .mb-ext')) ctxEl.append(b); }
     if (enabled && st) {
-      if ((drive.held || vKeys.size) && (D.body.classList.contains('ui-modal') || D.body.classList.contains('photo-mode'))) clearVirtualInputs();
+      if ((drive.held || runTap || running || vKeys.size) && (D.body.classList.contains('ui-modal') || D.body.classList.contains('photo-mode'))) clearVirtualInputs();
       syncKeys(); refreshContextLabels(); drive.update(frameTime);
       if (lowSpecActive && renderer?.getPixelRatio() > 1) renderer.setPixelRatio(Mn(window.devicePixelRatio || 1, 1));
     }
@@ -250,7 +283,11 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
 
   const onVis = () => D.hidden && clearVirtualInputs(), onCq = () => qT == null && setEnabled(cq.matches, true), onTop = () => { toggle(); topBtn?.blur(); };
   // 안전장치: 손가락이 하나도 안 남았는데 조이스틱이나 버튼이 눌린 채면 놓는다 (pointerup을 놓친 기기에서 혼자 걷던 문제)
-  const onTE = e => { if (!e.touches.length && (L.id !== null || drive.held || vKeys.size || pinch.size || boostHeld || jumpHeld || descendHeld)) clearVirtualInputs(); };
+  const onTE = e => {
+    if (e.touches.length) return;
+    // A toggled run key outlives normal touchend, including after the stick is released.
+    if (e.type === 'touchcancel' || vKeys.size > Number(running) || L.id !== null || drive.held || pinch.size || runTap || boostHeld || jumpHeld || descendHeld) clearVirtualInputs();
+  };
   addEventListener('touchend', onTE, true); addEventListener('touchcancel', onTE, true);
   addEventListener('resize', syncClasses); addEventListener('blur', clearVirtualInputs); D.addEventListener('visibilitychange', onVis);
   cq.addEventListener?.('change', onCq); topBtn?.addEventListener('click', onTop);
@@ -267,7 +304,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
       D.body.classList.remove('mb-touch', 'mb-land', 'mb-port'); rootEl.remove();
     },
     get enabled() { return enabled; }, get lowSpecActive() { return lowSpecActive; }, get lowSpecReason() { return lowSpecReason; }, get gpuInfo() { return getGpu(); },
-    get moveVector() { const m = Mh(L.x, L.y); return !enabled || m <= DEAD ? { fwd: 0, side: 0, mag: 0, x: 0, y: 0, boost: boostHeld } : { fwd: -L.y, side: L.x, mag: Mn(1, m), x: L.x, y: L.y, boost: boostHeld || m > .92 }; },
+    get moveVector() { const m = Mh(L.x, L.y); return !enabled || m <= DEAD ? { fwd: 0, side: 0, mag: 0, x: 0, y: 0, boost: boostHeld || running } : { fwd: -L.y, side: L.x, mag: Mn(1, m), x: L.x, y: L.y, boost: boostHeld || running }; },
     get elements() { return { root: rootEl, drive, leftStick: LEl, lookZone, actions: actionsEl, buttons: { car: btnCar, fly: btnFly, subway: btnSubway, boost: btnBoost, jump: btnJump, vehCycle: btnVehCycle, descend: btnDescend } }; },
   };
 }

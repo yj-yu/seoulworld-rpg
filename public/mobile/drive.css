@@ -60,3 +60,12 @@ body.ui-modal :is(#mb-wheel, #mb-drive-mode) { visibility: hidden; }
   #mb-wheel { left: calc(6px + var(--mb-l)); }
   #mb-root.mb-wheel-mode #mb-actions { gap: 5px; }
 }
+
+/* 보행 중 달리기 토글. 색 외에도 체크로 켜짐을 표시한다. */
+#mb-btn-boost[aria-pressed="true"] {
+  background: #056459ed; border: 2px solid #8bffdf; box-shadow: 0 0 0 3px #061f2c99, 0 4px 12px #0005;
+}
+#mb-btn-boost[aria-pressed="true"]::after {
+  content: '\2713'; position: absolute; top: 0; right: 0; width: 17px; height: 17px;
+  border-radius: 50%; color: #083d3a; background: #98ffdf; font: 900 13px/17px system-ui; text-align: center;
+}
