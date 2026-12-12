@@ -8,12 +8,34 @@
 // 문구와 수치: public/data/npc/life.json
 import { SECONDS_PER_HOUR } from './daily-life.js';
 const { atan2, hypot, PI, round, max, min, sin, cos, random } = Math;
-const D = document, MV = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const D = globalThis.document, MV = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 // 영어 화면: 틀 글을 먼저 사전으로 바꾼 뒤 채운다 (채운 글은 사전 키와 맞지 않는다. 앞의 💭가 자리 값에 섞이던 문제)
 const L = s => globalThis.__i18n?.tr?.(s) ?? s;
 const meal = (k, h) => k === 'lunch_local' && h < 10 ? 'breakfast_local' : k === 'lunch_local' && h >= 16 ? 'dinner_local' : k; // 식사 칸 이름은 시각으로 (아침 10시 전, 저녁 16시 뒤)
 const clk = h => { const m = round(h * 60) % 1440; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+
+// 지나가는 사람은 지금 말이 닿는 거리에서만 고른다. 신호 대기, 기존 대화, 다른 층은 제외한다.
+export function canTalk(a, p, partner) {
+  return !!a?.npc && !a.ab && !a.xg && !a.kdT && !a.hl && !a.st && !(a.grT > 0 || a.specT > 0)
+    && (partner ? a.w === partner : !(a.talkT > 0))
+    && hypot(a.x - p.x, a.z - p.z) <= 2.6 && Math.abs((a.y ?? p.y) - p.y) < 1.5;
+}
+
+// npc.js의 대화 타이머와 시선 대상을 함께 설정한다. 다른 만남이 시작됐다면 건드리지 않는다.
+export function beginTalk(a, p, seconds, line) {
+  if (!canTalk(a, p)) return null;
+  const npc = a.npc;
+  a.w = p; a.talkT = seconds + .25; a.say = line;
+  return {
+    present: actors => a.npc === npc && actors.includes(a) && canTalk(a, p, p),
+    release() {
+      if (a.w !== p) return;
+      a.w = null; a.talkT = 0;
+      if (a.say === line) a.say = '';
+    },
+  };
+}
 
 export async function create({ g, ui, toast, find, active }) {
   const J = await fetch('data/npc/life.json').then(r => r.json()), A = J.ap, st = g.st, keys = g.keys;
@@ -34,7 +56,7 @@ export async function create({ g, ui, toast, find, active }) {
   let waitS = 0, WL = null, wlP = null, task = null, decT = 0, wallet = null, stn = null;
   const go = v => {
     on = v; btn.textContent = A.btn[+on];
-    if (!on) { W.stop(); task = null; decT = 0; if (WL) WL.cur = null; }
+    if (!on) { W.stop(); task?.chat?.release(); task = null; decT = 0; if (WL) WL.cur = null; }
   };
   // 의지(will.js)는 처음 켤 때 한 번 준비한다: 가게 분류, 성격
   const ensureWill = n => wlP ||= Promise.all([
@@ -42,7 +64,7 @@ export async function create({ g, ui, toast, find, active }) {
     fetch(U('data/city-interact.json')).then(r => r.json()).catch(() => null),
     import(U('npc/psyche.js')).then(m => m.load(D.baseURI)).then(P => P.state(n)?.p?.b5).catch(() => null),
     Promise.resolve(g.ensureQuests?.()).then(q => { wallet = q; }, () => {}),
-  ]).then(([m, cj, b5]) => m.createWill({ g, n, active, secondsPerHour: SECONDS_PER_HOUR, b5: b5 || void 0, ci: cj && { menu: cj.menu || {}, meal: cj.meal || {}, open: cj.open || {}, openDay: cj.openDay || null, re: cj.shop.map(([k, re, icon]) => [k, re && new RegExp(re, 'i'), icon]) } })).then(w => (WL = w));
+  ]).then(([m, cj, b5]) => m.createWill({ g, n, active: () => active().filter(a => canTalk(a, st.pos)), secondsPerHour: SECONDS_PER_HOUR, b5: b5 || void 0, ci: cj && { menu: cj.menu || {}, meal: cj.meal || {}, open: cj.open || {}, openDay: cj.openDay || null, re: cj.shop.map(([k, re, icon]) => [k, re && new RegExp(re, 'i'), icon]) } })).then(w => (WL = w));
   btn.onclick = () => { go(!on); toast?.(on ? fill(A.on, { 0: last?.n.displayName || '' }) : A.off); };
   // 사용자가 직접 움직이면 자동 생활을 끈다 (가상 W와 구분: isTrusted 키 입력만)
   const kd = e => { if (on && e.isTrusted && MV.includes(e.code)) { go(false); toast?.(A.off); } };
@@ -69,7 +91,7 @@ export async function create({ g, ui, toast, find, active }) {
   // 길을 못 찾은 목적지는 잠시 제외한다. 실패한 횟수만으로 건너편으로 순간 이동하지 않는다.
   function abandon(me) {
     if (task !== me) return;
-    WL.failed(me.q); task = null; decT = 1;
+    me.chat?.release(); WL.failed(me.q); task = null; decT = 1;
   }
   const fire = (fx, d = {}) => fx && dispatchEvent(new CustomEvent('koop:act', { detail: { fx, ...d } }));
   // 걷기 산책 점: 지금 자리에서 r1..r2 m, 앞쪽으로 치우치게 (같은 곳을 맴돌지 않게)
@@ -84,6 +106,7 @@ export async function create({ g, ui, toast, find, active }) {
     const label = q.do?.shop?.name || q.do?.talk?.npc?.displayName || c.an.label;
     me.say = fill(L(W2.why[q.why] || W2.why.plan), { s: label, a: L(ui.ak[meal(c.b[2], c.b[0])] || c.b[2]), p: c.an.label, v: round(g.life?.state?.n?.[q.k] ?? 0) });
     say(me.say);
+    if (q.do?.talk) return doIt(me, c);
     if (!q.t) return strollStart(me, q.do?.far ? 60 : 30, q.do?.far ? 160 : 80);
     const d = hypot(q.t.x - p.x, q.t.z - p.z);
     // 1.2 km 안은 걷는다(서울 시민 도보 통행 대부분이 이 안). 운동, 산책, 반려견 산책 칸은 걷는 것이 그 일이라 타지 않는다
@@ -135,10 +158,12 @@ export async function create({ g, ui, toast, find, active }) {
     }
     if (D0.talk) {
       const a = D0.talk;
-      // 걸어가는 사이에 자리를 떠난 사람과 멀리서 대화하지 않는다.
-      if (!a.npc || a.ab || hypot(a.x - st.pos.x, a.z - st.pos.z) > 3.5) return abandon(me);
-      me.t = 20 + random() * 10; WL?.talked?.(a?.npc?.uuid); // 이야기는 20~30초 (짧게 세 번 다시 걸지 않는다)
-      if (a?.npc) { a.say = L(W2.hi[(a.npc.uuid.charCodeAt(1) + ~~c.h) % W2.hi.length]); me.say = fill(L(W2.at.talk), { s: a.npc.displayName }); say(me.say); st.camYaw = atan2(a.x - st.pos.x, a.z - st.pos.z) - PI; }
+      me.t = 20 + random() * 10;
+      me.chat = beginTalk(a, st.pos, me.t, L(W2.hi[(a.npc.uuid.charCodeAt(1) + ~~c.h) % W2.hi.length]));
+      if (!me.chat) return abandon(me);
+      WL.talked(a.npc.uuid);
+      me.say = fill(L(W2.at.talk), { s: a.npc.displayName }); say(me.say);
+      st.camYaw = atan2(a.x - st.pos.x, a.z - st.pos.z) - PI;
       me.fin = () => { if (a?.npc) { fire('talk', { u: a.npc.uuid, n: a.npc.displayName, icon: '💬' }); } if (me.q.plan) c.fin?.(); };
       return;
     }
@@ -155,7 +180,7 @@ export async function create({ g, ui, toast, find, active }) {
     me.cx = me.q.t?.x ?? st.pos.x; me.cz = me.q.t?.z ?? st.pos.z; me.t = 3 + random() * 4;
     me.next = () => { if (task !== me) return; const t = strollPt(me.cx, me.cz, 4, A.wanR || 25); me.ph = 'stay-go'; W.go(t.x, t.z, { r: 2.5 }).then(() => { if (task === me) { me.ph = 'stay'; me.t = 4 + random() * 7; } }); };
   }
-  function done(me) { if (task !== me) return; me.fin?.(); WL.cur = null; task = null; decT = 0; }
+  function done(me) { if (task !== me) return; me.chat?.release(); me.fin?.(); WL.cur = null; task = null; decT = 0; }
 
   return {
     owns: act => on && /lunch_local|cafe_break|errand_shop|social_chat/.test(act),
@@ -171,6 +196,9 @@ export async function create({ g, ui, toast, find, active }) {
         tk = k; tT = 30; th.textContent = '💭 ' + think(c); th.style.opacity = 1; hT = 3;
       }
       if (hT > 0 && (hT -= dt) <= 0) th.style.opacity = 0;
+      if (task?.chat && (st.mode !== 'walk' || !task.chat.present(active()))) {
+        abandon(task); th.style.opacity = 0; hT = 0;
+      }
       if (!on || st.mode !== 'walk') { if (W.on) { W.stop(); task = null; WL.cur = null; decT = 0; } return; }
       if (!WL) { void ensureWill(n); return; }
       W.step(dt);
