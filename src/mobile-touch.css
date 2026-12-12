@@ -182,7 +182,7 @@ body.mb-touch #speed small { color: #d6dde8; }
   body.mb-land:has(#god-wake, #god-q, #toast[style*="opacity: 1"]) #ui-coach,
   body.mb-land:has(#ui-coach.open) :is(.nw-here, .gov-chip) { visibility: hidden !important; }
   body.mb-land #npc-prompt {
-    box-sizing: border-box; max-width: calc(100vw - 300px - var(--mb-l) - var(--mb-r));
-    padding-inline: 10px; overflow: hidden; text-overflow: ellipsis;
+    box-sizing: border-box; max-width: max(132px, calc(100vw - 300px - 2 * max(var(--mb-l), var(--mb-r))));
+    padding-inline: 10px; white-space: normal; text-align: center; line-height: 1.3;
   }
 }
