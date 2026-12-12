@@ -58,6 +58,20 @@ for (const p of got) {
   const dy = p.y - SIDEWALK_LIFT[1];
   assert.ok(dy <= slope(p.x, p.z) + 1e-9 && slope(p.x, p.z) - dy < 0.35, `${p.name} ground snap ${dy}`);
 }
+// A rotated road far from the origin must not depend on floating-point contact at ROAD_PAD.
+{
+  const ox = 314159.25, oz = -271828.75, tx = Math.cos(0.73), tz = Math.sin(0.73);
+  const at = (u, v = 0) => [ox + tx * u - tz * v, oz + tz * u + tx * v];
+  const pts = [at(-100), at(100)];
+  const road = { c: 2, w: 14, pts, sidewalkRuns: [pts] };
+  const [x, z] = at(0, 3);
+  const [p] = placeBusStops({ ...base, anchors: [{ name: 'rotated', x, z, tx, tz }], roads: [road], cx: ox, cz: oz, heightAt: () => 0 });
+  assert.ok(p && !p.flipped, 'rotated arterial has a right-side shelter');
+  for (const [px, pz] of footprint(p)) {
+    const d = segD(px, pz, segsOf([road])[0])[0];
+    assert.ok(d >= 7.25 && d <= 9.9, 'canopy stays clear of carriageway and inside sidewalk');
+  }
+}
 assert.equal(placeBusStops({ ...base, coverAt: () => 3 }).length, 0, 'water blocks');
 assert.equal(placeBusStops({ ...base, isBlocked: () => true }).length, 0, 'buildings block');
 assert.equal(placeBusStops({ ...base, heightAt: (x, z) => z * 0.5 }).length, 0, 'steep cross slope rejected');

@@ -2,12 +2,13 @@
 import { segD, segDist, key, CELL } from './streetlight-placement.js';
 
 const { min: Mmin, max: Mmax, abs: Mabs, hypot: Mhypot, floor: Mfloor, sqrt: Msqrt, atan2: Matan2, sign: Msign } = Math;
-export const SHELTER_LEN = 7.6, SHELTER_DEPTH = 1.6, CURB_GAP = 0.55;
+export const SHELTER_LEN = 7.6, SHELTER_DEPTH = 1.6, CURB_GAP = 0.65;
+// Leave 0.10 m beyond ROAD_PAD at the front canopy edge; exact contact is unstable on rotated roads.
 export const SIGN_DX = SHELTER_LEN / 2 + 0.85, SIGN_DV = 0.35;
 const CANOPY_HALF_LEN = SHELTER_LEN / 2 + 0.15, CANOPY_FRONT = -SHELTER_DEPTH / 2 - 0.35, CANOPY_BACK = SHELTER_DEPTH / 2 + 0.08;
 const SIGN_HALF_LEN = 0.31, SIGN_HALF_DEPTH = 0.065, SIGN_V = -SHELTER_DEPTH / 2 + SIGN_DV;
 const FOOTPRINT = [];
-for (let i = 0; i <= 16; i++) for (let j = 0; j <= 4; j++) FOOTPRINT.push([CANOPY_HALF_LEN * (i / 8 - 1), CANOPY_FRONT + (CANOPY_BACK - CANOPY_FRONT) * j / 4]);
+for (let i = 0; i <= 32; i++) for (const v of [CANOPY_FRONT, -0.6, 0, 0.6, CANOPY_BACK]) FOOTPRINT.push([CANOPY_HALF_LEN * (i / 16 - 1), v]);
 for (const u of [SIGN_DX - SIGN_HALF_LEN, SIGN_DX, SIGN_DX + SIGN_HALF_LEN]) for (const v of [SIGN_V - SIGN_HALF_DEPTH, SIGN_V, SIGN_V + SIGN_HALF_DEPTH]) FOOTPRINT.push([u, v]);
 export const SLIDE = [0, ...Array.from({ length: 36 }, (_, i) => [-(i + 1) * 1.5, (i + 1) * 1.5]).flat()];
 export const SIDEWALK_LIFT = { 1: 0.24, 2: 0.235 };
