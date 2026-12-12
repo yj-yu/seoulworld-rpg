@@ -102,7 +102,14 @@ export function createMotion(THREE, opt = {}) {
     const q = 1 - ph; return { a: both([.2 + .6 * q, .45 + 1.6 * ph, .35 + .2 * q]), to: [.08 * ph - .04, 0, 0], hd: [-.12, 0, 0], F: [.2 + .65 * q, .2 + .65 * q], K: [.25 + 1.05 * q, .25 + 1.05 * q] };
   }
   const startJump = (spd, v) => { mo.lead ^= 1; mo.jv = v != null ? v : spd > 2.9 ? 1 : Mrnd() < .3 && mo.jv !== 2 ? 2 : 0; };
-  const startFid = (k, s) => { k ||= FIDK.filter(x => x !== mo.fid0)[Mf(Mrnd() * (FIDK.length - 1))]; mo.fid = { k, t: 0, s: s || (Mrnd() < .5 ? -1 : 1) }; mo.fid0 = k; };
+  const startFid = (k, s) => {
+    if (!k) {
+      const game = globalThis.__game;
+      const sun = !['night', 'sunset'].includes(game?.env?.tod) && !['rain', 'snow'].includes(game?.weather?.mode);
+      const pool = FIDK.filter(x => x !== mo.fid0 && (sun || x !== 'shade'));
+      k = pool[Mf(Mrnd() * pool.length)];
+    }
+    mo.fid = { k, t: 0, s: s || (Mrnd() < .5 ? -1 : 1) }; mo.fid0 = k; };
 
   // 헤엄 자세. 몸을 눕힌 뒤라 '앞으로 든 팔'(f)은 몸 기준 머리 위쪽이고, 몸통 숙임 축(Rt)은 그대로라 팔돌리기는 f 하나로 된다.
   // 키프레임 [진행, 값] 사이를 부드럽게 잇는다
