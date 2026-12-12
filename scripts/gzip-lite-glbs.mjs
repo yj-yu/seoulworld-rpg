@@ -13,7 +13,7 @@ import zlib from 'node:zlib';
 const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.resolve(process.argv[2] || path.join(ROOT, 'dist'));
 const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/rooftop-props-meta.json'), 'utf8'));
 const archDir = path.join(DIST, 'models/arch');
-const names = [...new Set([...meta.files, 'seoul-traffic', 'seoul-traffic-2', 'seoul-signal', 'wall-ac-unit-polyhaven', ...['child-boy', 'child-girl', 'office-f', 'office-m', 'senior-f', 'senior-m', 'worker', 'youth-f', 'youth-m'].map(n => 'citizens/kr-' + n)])];
+const names = [...new Set([...meta.files, 'seoul-traffic', 'seoul-bus', 'seoul-traffic-2', 'seoul-signal', 'wall-ac-unit-polyhaven', ...['child-boy', 'child-girl', 'office-f', 'office-m', 'senior-f', 'senior-m', 'worker', 'youth-f', 'youth-m'].map(n => 'citizens/kr-' + n)])];
 if (fs.existsSync(archDir)) for (const f of fs.readdirSync(archDir)) if (f.endsWith('.glb')) names.push('arch/' + f.slice(0, -4));
 let n = 0, a = 0, b = 0;
 for (const f of names) {

@@ -7,7 +7,7 @@
 // glb-lite.js 형식(int16 xyz + 팔레트 번호, extras.q/pal)을 그대로 두고 남는 bufferView만 순서대로 다시 붙인다.
 import fs from 'node:fs';
 const RENAME = { grandeur: 'sedan_l', sorento: 'suv_mid', ray: 'kcar_box' };
-const DROP = new Set(['ev', 'truck', 'delivery', 'ambulance', 'garbage']);
+const DROP = new Set(['bus', 'ev', 'truck', 'delivery', 'ambulance', 'garbage']);
 const WHITE = [0.888, 0.905, 0.93];
 for (const f of ['public/models/seoul-traffic.glb', 'public/models/seoul-traffic-2.glb']) {
   const b = fs.readFileSync(f), jl = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + jl).toString()), bin = b.subarray(20 + jl + 8, 20 + jl + 8 + b.readUInt32LE(20 + jl));

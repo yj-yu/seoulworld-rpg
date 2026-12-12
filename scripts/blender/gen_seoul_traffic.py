@@ -1,7 +1,7 @@
 """
 scripts/blender/gen_seoul_traffic.py -- procedural detailed AI traffic vehicles for src/traffic/index.js
 
-Writes public/models/seoul-traffic.glb (bus/taxi/sedan/suv) and public/models/seoul-traffic-2.glb (sedan_l, suv_mid,
+Writes public/models/seoul-bus.glb (bus), public/models/seoul-traffic.glb (taxi/sedan/suv) and public/models/seoul-traffic-2.glb (sedan_l, suv_mid,
 kcar_box, ev, truck, police, delivery; lighter level of detail) with named meshes (KHR_mesh_quantization int16 POSITION, stride 8;
 the 4th short is a palette index into mesh.extras.pal, expanded to a colour attribute by src/glb-lite.js; no NORMAL
 so three.js computeVertexNormals() rebuilds smooth/hard shading from the split vertices):
@@ -30,6 +30,7 @@ Licence: original procedural geometry, same licence as this repository.
 Usage (headless, one process at a time):
   blender -b --python-exit-code 1 -P scripts/blender/gen_seoul_traffic.py            # GLB + previews
   blender -b --python-exit-code 1 -P scripts/blender/gen_seoul_traffic.py -- --no-render
+  Bus GLB and editable source only: replace --no-render with --bus.
   Without Blender: pip install bpy (into a venv), then
   python -c "import bpy, sys, runpy; sys.argv=['g','--','--no-render']; runpy.run_path('scripts/blender/gen_seoul_traffic.py', run_name='__main__')"
   (bpy must be imported first so bmesh planar decimation runs; plain python3 skips it and triples the triangle count)
@@ -1168,7 +1169,7 @@ def make_bus():
     za_f, za_r = zF - 2.55, zF - 2.55 - 5.85
     r, Ra = 0.50, 0.585
     w_in = W2 - 0.40
-    sp = dict(L=L, W=W, Rf=0.34, Rr=0.30, nf=3.2, nr=3.6, dz=0.16)
+    sp = dict(L=L, W=W, Rf=0.46, Rr=0.34, nf=3.0, nr=3.35, dz=0.16)
     sp["fx"] = densify([0.0, 0.12, 0.22, 0.30, 0.38, 0.46, 0.56, 0.62, 0.68, 0.75, 0.84, 0.885, 0.92, 0.95, 0.975, 0.99, 0.997], 0.035)
     # doors on the curb side (-X): front (ahead of front axle) and middle (between axles)
     door_f = (zF - 1.62, zF - 0.42)
@@ -1176,7 +1177,7 @@ def make_bus():
     pill = []
     for n in range(-3, 4):
         z0 = n * BUS_PILLAR
-        pill.append((z0, z0 + 0.15 * BUS_PILLAR))
+        pill.append((z0, z0 + 0.09 * BUS_PILLAR))
     feat = [za_f, za_r]
     BV = 0.03                                   # glazing gasket bevel width
     for a, b in pill:
@@ -1263,9 +1264,9 @@ def make_bus():
         if front:
             if ax < 0.86 and 2.53 < y < 2.79:
                 return LED
-            if ax < 1.12 and 1.50 < y < 2.42:
+            if ax < 1.12 and 1.07 < y < 2.42:
                 return BUS_GLASS
-            if ax < 1.12 and 0.95 < y < 1.45:
+            if ax < 1.12 and 0.95 < y < 1.07:
                 return GLASS_N
             if ax < 1.17 and 0.92 < y < 2.86:
                 return BLACK
@@ -1307,7 +1308,7 @@ def make_bus():
                         return GLASS_N
                 if 1.9 < z < 3.45 and 2.53 < y < 2.70:
                     return LED  # side destination sign
-            if 2.42 < y < 2.47 or 1.45 < y < 1.50:
+            if 2.42 < y < 2.47 or 1.45 < y < 1.50 or 2.47 <= y <= 2.79:
                 return BLACK
             if 1.50 < y < 2.42:
                 if in_pillar(z):
@@ -1440,6 +1441,54 @@ def make_bus():
     # rain gutters along both roof edges
     for s in (-1, 1):
         box(g, (s * (W2 * px(2.87) + 0.008), 2.872, (zF + zR) / 2 + 0.1), (0.016, 0.022, L - 1.0), TRIM)
+    # Light blade, recessed grille and swept lower mask follow the round nose.
+    satin, pearl = (0.26, 0.36, 0.43), (0.64, 0.67, 0.68)
+    for side in (-1, 1):
+        def blade(f, v):
+            return bfront(side * f, .79 + .116 * f ** 3 + v)
+        patch(g, blade, lin_space(0, .94, 12), [-.045, 0, .024, .047],
+              lambda i, j, u, v: (TRIM, HEAD if u > .32 else pearl, satin)[j], off=.026, center_z=3)
+        for j in range(4):
+            a = .55 + j * .051
+            patch(g, bfront, [side * f for f in [0, .18, .36, .53]], [a, a+.013, a+.041],
+                  lambda i, k, u, v: DARKMET if k == 0 else BLACK, off=.013, center_z=3)
+        for j in range(3):
+            box(g, (side * (.67 + j * .105), .412, 5.54), (.078, .026, .012), HEAD)
+        # Sloping side inset, bounded by trim. Leave route number and doors clear.
+        def inset(z, h):
+            y = 1.345 + h - .64 * smooth01((z + 2.6) / 1.67)
+            return (side * W2 * px(y), y, z)
+        patch(g, inset, lin_space(-4.94, -.73, 22), [-.046, -.025, .081, .095],
+              lambda i, j, u, v: (satin, pearl, DARKMET)[j], off=.009)
+        def band(z, y):
+            return (side * W2 * px(y), y, z)
+        for z0, z1 in [(-4.93, -.71), (.71, 3.77)]:
+            patch(g, band, [z0, z1], [2.76, 2.778, 2.832],
+                  lambda i, j, u, v: (satin, pearl)[j], off=.014)
+            patch(g, band, [z0, z1], [1.433, 1.455], lambda *a: satin, off=.011)
+        for z in [-4.99, -3.68, -2.24, -.75, .75, 2.17, 3.63]:
+            box(g, (side * 1.248, .896, z), (.01, 1.01, .011), SEAM)
+        for j in range(7):
+            box(g, (side * 1.249, .65 + j * .054, -4.34), (.012, .03, .92), TRIM)
+        for z in [-4.7, -3.55, -2.15, -1.14, 1.48, 2.76, 4.65]:
+            box(g, (side * 1.244, 2.815, z), (.015, .038, .11), AMBER)
+        for z in [-4.36, -1.41, 1.48]:
+            box(g, (side * 1.252, .495, z), (.012, .018, .18), CHROME)
+        for y in [.365, .452]:
+            box(g, (side * .72, y, -5.536), (.48, .027, .013), TAIL)
+        # Sculpted arch caps and amber side reflectors, concentric with both axles.
+        for z in [za_f, za_r]:
+            def cap(a, rad):
+                y = .5 + math.sin(a) * rad
+                return (side * W2 * px(y), y, z + math.cos(a) * rad)
+            patch(g, cap, lin_space(-.11, math.pi+.11, 24), [.618, .632, .653],
+                  lambda i, j, u, v: (satin, TRIM)[j], off=.023)
+    for a, b in [door_f, door_m]:
+        for z in [a+.048, b-.048]:
+            box(g, (-1.255, 1.32, z), (.018, 1.83, .022), satin)
+        for z in [a+.29, b-.29]:
+            box(g, (-1.249, 1.118, z), (.01, .024, .38), AMBER)
+        box(g, (-1.253, 2.455, (a+b)*.5), (.025, .028, .76), pearl)
     # roof AC condenser: 4 fan grilles + side louvres
     for fx_ in (-0.42, 0.42):
         for fz in (0.0, 1.25):
@@ -1874,7 +1923,7 @@ def write_glb(path, meshes):
         ii = len(accs) - 1
         gmeshes.append(dict(name=name, primitives=[dict(attributes=dict(POSITION=ia), indices=ii, mode=4)],
                             extras=dict(q=q, pal=[round(v, 4) for c in pal for v in c])))
-        nodes.append(dict(name=name, mesh=mi, translation=[(mi - 1.5) * 4.0, 0, 0], scale=[q, q, q]))
+        nodes.append(dict(name=name, mesh=mi, translation=[0 if len(meshes) == 1 else (mi - 1.5) * 4.0, 0, 0], scale=[q, q, q]))
     align()
     js = dict(asset=dict(version="2.0", generator="seoulworld gen_seoul_traffic.py"),
               extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"],
@@ -2003,8 +2052,44 @@ def render_previews(compiled):
     return shots
 
 
+def save_bus_source(bpy, points, colors, faces):
+    scene = bpy.context.scene
+    mesh = bpy.data.meshes.new("City low floor 10.9 m")
+    mesh.from_pydata([(x, -z, y) for x, y, z in points], [], faces)
+    obj = bpy.data.objects.new("City bus", mesh)
+    scene.collection.objects.link(obj)
+    slots = {}
+    for poly in mesh.polygons:
+        rgb = colors[poly.vertices[0]]
+        if rgb not in slots:
+            slots[rgb] = len(slots)
+            paint = min(rgb) >= .69
+            col = (.02, .115, .52) if paint else (.05, .055, .052) if rgb == LED else rgb
+            mat = bpy.data.materials.new("Route paint" if paint else "Destination" if rgb == LED else "Glass" if rgb == BUS_GLASS else "Trim")
+            mat.diffuse_color = (*col, 1.)
+            mat.roughness = .15 if rgb == BUS_GLASS else .32 if paint else .49
+            mat.metallic = .75 if rgb in (CHROME, SILVER) else .17
+            mat['game_linear'] = rgb
+            mesh.materials.append(mat)
+        poly.material_index = slots[rgb]
+        poly.use_smooth = True
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    scene.unit_settings.system = 'METRIC'
+    for screen in bpy.data.screens:
+        for a in screen.areas:
+            if a.type == 'VIEW_3D':
+                v = a.spaces.active
+                v.shading.color_type = 'MATERIAL'
+                v.overlay.show_overlays = False
+                v.region_3d.view_location = (0, 0, 1.5)
+                v.region_3d.view_distance = 13
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "scripts", "blender", "city-bus.blend"), compress=True)
+
+
 def main():
-    files = [(OUT_GLB, [("bus", make_bus), ("taxi", lambda: make_car("taxi")), ("sedan", lambda: make_car("sedan")),
+    files = [(OUT_GLB, [("taxi", lambda: make_car("taxi")), ("sedan", lambda: make_car("sedan")),
                         ("suv", lambda: make_car("suv"))]),
              (OUT_GLB2, [("sedan_l", lambda: make_car("sedan_l")), ("suv_mid", lambda: make_car("suv_mid")),
                          ("kcar_box", lambda: make_car("kcar_box")), ("ev", lambda: make_car("ev")), ("truck", make_truck),
@@ -2012,6 +2097,18 @@ def main():
                          ("ambulance", make_ambulance), ("firetruck", make_firetruck),
                          ("garbage", lambda: make_truck("garbage"))])]
     compiled = {}
+    if "bpy" in sys.modules or "--bus" in ARGV:
+        import bpy
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bus = make_bus()
+        P, C, T = bus.compile()
+        out = os.path.join(ROOT, "public", "models", "seoul-bus.glb")
+        write_glb(out, [("bus", P, C, T)])
+        save_bus_source(bpy, P, C, T)
+        print("[BUS]", len(T), "triangles", len(P), "vertices")
+        if "--bus" in ARGV:
+            return
+        compiled["bus"] = (P, C, T)
     for out, builders in files:
         meshes = []
         for name, fn in builders:

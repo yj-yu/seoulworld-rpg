@@ -37,4 +37,16 @@ if(uBusRows.y>0.&&p.y>3.015&&abs(p.x)<.9&&p.z<2.5){
 }
 #endif`;
 }
+// Avoid triangles crossing two flat glass classes at the base of the curved windshield.
+v[1] = v[1].replace('b&&p.y>1.4&&c.b>.1', 'b&&p.y>1.&&c.b>.1');
+if (!v[3].includes('float skyBand=')) v[3] = v[3].replace('if(w&&mod(vB.a', `
+#ifdef TGLB
+if(route){
+  float skyBand=smoothstep(1.05,2.48,p.y);
+  float fresnel=1.-abs(dot(normal,normalize(vViewPosition)));
+  diffuseColor.rgb=vec3(.008,.023,.037)+vec3(.042,.073,.096)*(skyBand+.6*fresnel*fresnel)*(1.-.8*n);
+  roughnessFactor=.16;
+}
+#endif
+if(w&&mod(vB.a`);
 fs.writeFileSync(file, JSON.stringify(meta));
