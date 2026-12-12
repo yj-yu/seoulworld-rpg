@@ -2,7 +2,7 @@
 // 번들 밖 모듈(src/lazy-entry.js가 extMod('avatar')로 부름). 쓰는 번들 함수와 three는 __koopLib로 받는다. CSS는 src/avatar/avatar.css(번들)
 const { THREE, GLTFLoader, lruG, mkEl, ldJ, svJ, makeGeo, getSh } = globalThis.__koopLib;
 import { buildHeadAcc, buildBackAcc, critique, improve, generate } from './avatar-style.js';
-import { createMotion, PB, bindAnkles, switchClip as playClip, clipRateOf, stepCitizenMotion } from './avatar-motion.js';
+import { createMotion, PB, bindAnkles, switchClip as playClip, clipRateOf, stepCitizenMotion, restoreGrip } from './avatar-motion.js';
 import * as LK from './look.js';
 const { WIDTH } = LK;
 
@@ -386,6 +386,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   const sameP = (a, b) => a && b && a.body === b.body && PARTS.every(s => a[s] === b[s]) && (hairIdOf(a) || null) === (hairIdOf(b) || null);
   const dispInst = ins => {
     if (!ins) return;
+    if (ins.phone) { ins.phone.geometry.dispose(); ins.phone.material.dispose(); }
     ins.mx.stopAllAction(); ins.mx.uncacheRoot(ins.m); ins.w.removeFromParent();
     dispFm(ins); dispAcc(ins); if (ins.ft) { ins.ft.rt.dispose(); for (const m of ins.ft.mats.values()) m.dispose(); ins.ft = null; }
     for (const pc of ins.pc) pc.m.skeleton?.dispose();
@@ -946,7 +947,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     if (!act || getPerson?.() !== skins.casual || !skins.casual.visible) return;
     const spd = velVec ? Mh(velVec.x, velVec.z) : 0; let cl = AVC[25], rt = 1;
     if (waveT > 0) waveT = Mx(0, waveT - dt);
-    const ms = motion.step(dt, state, fleet, spd, waveT > 0 || state.mode === 'fly');
+    const ms = motion.step(dt, state, fleet, spd, waveT > 0 || state.mode === 'fly' || state.lifeChat);
     if (waveT > 0) cl = AVC[28];
     else if (motion.mo.hitT > 0) cl = 'hit';
     else if (state.mode === 'fly' || ms.fly) { cl = AVC[27]; rt = .72; }
@@ -956,6 +957,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
     // 덧입힌 회전이 쌓이지 않게: 클립이 안 쓰는 뼈는 지난 프레임의 깨끗한 값으로 되돌린 뒤 믹서를 돌린다
     const pq = act.pq ||= act.pb.map(b => b?.quaternion.clone());
     act.pb.forEach((b, i) => b && b.quaternion.copy(pq[i]));
+    restoreGrip(act);
     playClip(act, cl, rt); act.mx.update(dt); for (const [b, v] of act.sh) b.scale.copy(v);
     act.pb.forEach((b, i) => b && pq[i].copy(b.quaternion)); motion.overlay(act); blink(dt); if (act?.ft?.dirty && act.ftOn) drawFT(act);
   }
