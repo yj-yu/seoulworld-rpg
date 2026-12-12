@@ -437,7 +437,13 @@ function sampleEdgeAt(e, motion, out) {
 //  17.0..19.5s: Yellow + Ped Red
 //  19.5..21.0s: All-Red Safety Clearance
 const _phaseScratch = { veh: 1, ped: 0 };
+// [BLDG-B] phaseFlash: after each signalPhaseState call, 1 while the walk light is in a flashing stretch (green and off every .25 s),
+// whichever half of the flash it is in (ped alone cannot tell a green flash from a steady walk light); 0 otherwise. Flashing stretches
+// last 2.5 s or more. Kept out of `out`, whose { veh, ped } shape the signal tests compare whole.
+let phaseFlash = 0;
+export const signalFlash = () => phaseFlash;
 export function signalPhaseState(L, t, ax, out = _phaseScratch) {
+  phaseFlash = 0;
   const flags = L[6] ?? (SIGNAL_FLAG.LEFT_ARROW | SIGNAL_FLAG.MAJOR_4WAY | SIGNAL_FLAG.PED_LIGHT);
   const hasArrow = (flags & SIGNAL_FLAG.LEFT_ARROW) !== 0;
   const isDiag = (flags & SIGNAL_FLAG.DIAGONAL) !== 0;
@@ -449,6 +455,7 @@ export function signalPhaseState(L, t, ax, out = _phaseScratch) {
     const w = u - 42;
     out.veh = SIGNAL_VEH.RED;
     out.ped = w < 7.5 ? SIGNAL_PED.GREEN : w < 11.5 ? (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF) : SIGNAL_PED.RED;
+    phaseFlash = w >= 7.5 && w < 11.5 ? 1 : 0;
     return out;
   }
 
@@ -463,12 +470,13 @@ export function signalPhaseState(L, t, ax, out = _phaseScratch) {
   if (v < 10.5) {
     out.veh = SIGNAL_VEH.GREEN;
     out.ped = v < 7.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF);
+    phaseFlash = v < 7.0 ? 0 : 1;
   } else if (v < 14.5) {
     if (hasArrow) { out.veh = SIGNAL_VEH.GREEN_LEFT; out.ped = SIGNAL_PED.RED; }
-    else { out.veh = SIGNAL_VEH.GREEN; out.ped = v < 12.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF); }
+    else { out.veh = SIGNAL_VEH.GREEN; out.ped = v < 12.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF); phaseFlash = v < 12.0 ? 0 : 1; }
   } else if (v < 17.0) {
     if (hasArrow) { out.veh = SIGNAL_VEH.RED_LEFT; out.ped = SIGNAL_PED.RED; }
-    else { out.veh = SIGNAL_VEH.GREEN; out.ped = blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF; }
+    else { out.veh = SIGNAL_VEH.GREEN; out.ped = blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF; phaseFlash = 1; }
   } else if (v < 19.5) {
     out.veh = SIGNAL_VEH.YELLOW;
     out.ped = SIGNAL_PED.RED;
@@ -1821,11 +1829,12 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     for (let k = 0; k < _nearLights.length; k++) { const L = _nearLights[k][1], d = (L[0] - x) ** 2 + (L[1] - z) ** 2; if (d < ((L[7] || 12) + 18) ** 2 && d < bd) { bd = d; best = L; } }
     return best;
   };
-  // [BLDG-B] ahead (s, default 0): the state that many seconds on (the citizens start a crossing only on a steady walk light: walk now,
-  // .25 and .5 s on, public/npc/npc.js)
-  const pedGo = (x, z, dx, dz, ahead = 0) => {
+  // [BLDG-B] ahead (s, default 0): the state that many seconds on; steady: only a steady walk light counts, not a flashing one
+  // (phaseFlash). The citizens start a crossing only on pedGo(.., 0, 1) and pedGo(.., .5, 1): flashing stretches last
+  // 2.5 s or more, so the walk light is then on for all of the next .5 s (public/npc/npc.js, tests/ped-walk-steady.mjs)
+  const pedGo = (x, z, dx, dz, ahead = 0, steady = 0) => {
     const L = pedLight(x, z);
-    return !L || signalPhaseState(L, simTime + ahead, Mabs(dx * L[2] + dz * L[3]) >= 0.65 * Mhypot(dx, dz) ? 0 : 1, _sigOut).ped > 0.9;
+    return !L || signalPhaseState(L, simTime + ahead, Mabs(dx * L[2] + dz * L[3]) >= 0.65 * Mhypot(dx, dz) ? 0 : 1, _sigOut).ped > 0.9 && !(steady && phaseFlash);
   };
   // 빈 택시: 앞 오른쪽 인도에서 손 흔드는 시민을 보면 깜빡이 켜고 연석에 붙여 서고, 그 사람이 걸어와 타면 떠난다.
   function hail(ag, e, sp, dt) {
