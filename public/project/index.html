@@ -134,6 +134,9 @@ p.lead{font-size:18px;color:var(--ink2)}
 #street [lang=ko]{word-break:keep-all;overflow-wrap:anywhere}
 #street h3{margin-top:24px}
 #street p{margin:6px 0;color:var(--ink2)}
+#street figure{margin:0}
+#street figure img{display:block;width:100%;height:auto;border-radius:12px}
+#street figcaption{margin-top:8px;color:var(--ink2)}
 #street details{grid-column:1/-1;border-block:1px solid var(--line);padding:14px 0}
 #street summary{cursor:pointer;font-weight:600;color:var(--accent2)}
 #street code{font:14px/1.7 var(--mono);overflow-wrap:anywhere}
@@ -282,6 +285,14 @@ footer p{margin:6px 0}
       <h3>한강을 따라가 보세요</h3>
       <p><kbd>/</kbd> 키를 눌러 마포대교를 검색하세요. 다리 북단에서 강변북로로 이어지는 진입로를 따라가며 고가도로와 지상 도로가 만나는 지점을 살펴보세요.</p>
     </article>
+    <figure id="avatar-before">
+      <img src="img/avatar-before.png" width="880" height="550" loading="lazy" alt="Four adult avatars with the earlier enlarged heads">
+      <figcaption>Earlier player proportions / <span lang="ko">이전 플레이어 비율</span></figcaption>
+    </figure>
+    <figure id="avatar-shared">
+      <img src="img/avatar-shared.png" width="880" height="550" loading="lazy" alt="The same four avatars with the new shared proportions">
+      <figcaption>Shared player and citizen proportions / <span lang="ko">플레이어와 시민의 공통 비율</span></figcaption>
+    </figure>
     <details>
       <summary>What the tests show / <span lang="ko">검증 결과와 재현 방법</span></summary>
       <p>In the same 509 km of simulated expressways and ramps, flagged height steps fell from 11 to 0. Steep samples fell from 9.13 to 8.38 per km. The audit checks nearby, aligned endpoints for differences of 0.4 to 5 m. It cannot establish the actual height of a bridge.</p>
