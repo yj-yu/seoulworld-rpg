@@ -14,6 +14,7 @@ import { assetUrl, pointInPoly, fmt, segProj } from '../streamer.js';
 import { loadTransitPoints, TRANSIT_KIND } from '../transit-points.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRoadNames, pickRoadName, signNumbers } from './road-names.js';
+import { CHUNK_SIZE } from '../chunk-format.js';
 import { wanted, honk, siren, lifeText } from './street-life.js';
 import { createBreakables } from './breakables.js';
 import { FleetSpecs } from '../fleet/specs.js';
@@ -782,7 +783,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       }).catch(() => rnTiles.delete(k));
     }
   }
-  let rnMore = false;
+  // rnReg: a regional plate took an OSM road name (its cell is drawn by assignRoadCells as the Seoul names are)
+  let rnMore = false, rnReg = false;
   const assignRoadCells = () => {
     const sQ = signTex.userData.q;
     if (!sQ) return;
@@ -811,7 +813,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   lampMesh.instanceColor.needsUpdate = true;
 
   const _candEdges = [], _sampleOut = new Float64Array(6), terrainPair = new Float64Array(4);
-  const headL = new Array(MAX_HEADS), headA = new Uint8Array(MAX_HEADS), headSign = new Uint8Array(MAX_HEADS), headPose = new Float32Array(MAX_HEADS * 4);
+  const headL = new Array(MAX_HEADS), headA = new Uint8Array(MAX_HEADS), headHide = new Uint8Array(MAX_HEADS), headSign = new Uint8Array(MAX_HEADS), headPose = new Float32Array(MAX_HEADS * 4);
   const _sigOut = { veh: 1, ped: 0 }, _probe = { x: 0, z: 0 }, _nearLights = [];
   let simTime = 0, ridingAgent = null, lightRefreshT = 0, lastLightPx = NaN, lastLightPz = NaN, lastLightCommit = -1, lastLightNight = -1, activeHeadCount = 0, realSignalsLoaded = 0;
 
@@ -1637,11 +1639,18 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         const sw = coll?.sidewalkAt?.(mx, mz), my = (sw > -1e8 && Mabs(sw - gh) < 2.2) ? sw : gh;
         const h = activeHeadCount++;
         headL[h] = L; headA[h] = ax;
-        const rn = roadNames ? pickRoadName(rnAt(mx, mz), mx, mz, yaw) : null;
+        // [BLDG-B] outside Seoul (no Seoul chunk here) the plate shows the OSM name of the crossing way (korea-stream roadNamesAt) or
+        // nothing: the fallback below picks the nearest of the 64 Seoul arterials at any distance, and its fixed cell can hold a name
+        // drawn earlier in Seoul (gpu-a 1213-t: Daegu Beomeo showed 남부순환로, Gwangju Sangmu 관악로28길)
+        const reg = !manifest.chunks?.[`${Mfloor(mx / CHUNK_SIZE)},${Mfloor(mz / CHUNK_SIZE)}`];
+        const rn = reg ? pickRoadName(streamer?.korea?.roadNamesAt?.(mx, mz) || null, mx, mz, yaw) : roadNames ? pickRoadName(rnAt(mx, mz), mx, mz, yaw) : null;
+        let hide = false;
         if (rn) {
-          const nums = rnAt(mx, mz).numbers ? signNumbers(rn) : null;
+          const nums = !reg && rnAt(mx, mz).numbers ? signNumbers(rn) : null;
           rnHead[h] = { ko: rn.ko, en: rn.en, nums, key: rn.ko + (nums ? '|' + nums.join('|') : '') };
-          headSign[h] = 255;
+          headSign[h] = 255; if (reg) rnReg = true;
+        } else if (reg) {
+          rnHead[h] = null; headSign[h] = 255; hide = true;
         } else {
           rnHead[h] = null;
           const si = pickRoadSignIdx(mx, mz, yaw, roadSigns);
@@ -1649,7 +1658,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         }
         const p4 = h * 4; headPose[p4] = mx; headPose[p4 + 1] = my; headPose[p4 + 2] = mz; headPose[p4 + 3] = yaw;
         setM(poleMesh, h, mx, my, mz, 0, yaw);
-        signMesh.setMatrixAt(h, _m4);
+        headHide[h] = hide ? 1 : 0;
+        signMesh.setMatrixAt(h, hide ? _plM.makeScale(0, 0, 0) : _m4);
         if (glbSignalReady) lampMesh.setMatrixAt(h, _m4);
         else for (let b = 0, cY = Mcos(yaw), sY = Msin(yaw); b < 3; b++) { const lx = 1.95 + b * 0.4; setM(lampMesh, h * 3 + b, mx + lx * cY - 0.16 * sY, my + 5.45, mz - lx * sY - 0.16 * cY, 0, yaw); }
       }
@@ -1667,7 +1677,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       setM(poleMesh, h, headPose[p4], headPose[p4 + 1], headPose[p4 + 2], 0, headPose[p4 + 3]);
       signMesh.setMatrixAt(i, _plM.multiplyMatrices(_m4, _plT));
     }
-    if (roadNames || plateN) { assignRoadCells(); if (rnMore) lastLightCommit = -3; }
+    if (roadNames || plateN || rnReg) { assignRoadCells(); if (rnMore) lastLightCommit = -3; }
     poleMesh.count = activeHeadCount; signMesh.count = activeHeadCount + plateN; lampMesh.count = glbSignalReady ? activeHeadCount : activeHeadCount * 3;
     poleMesh.instanceMatrix.needsUpdate = lampMesh.instanceMatrix.needsUpdate = signMesh.instanceMatrix.needsUpdate = signCellAttr.needsUpdate = true;
   }
@@ -2484,7 +2494,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       const heads = [];
       for (let i = 0; i < activeHeadCount; i++) {
         const L = headL[i], ax = headA[i], p4 = i * 4, ph = signalPhaseState(L, simTime, ax, { veh: 1, ped: 0 }), rs = rnHead[i] ? [rnHead[i].ko, rnHead[i].en] : roadSigns[headSign[i]];
-        heads.push({ x: headPose[p4], y: headPose[p4 + 1], z: headPose[p4 + 2], yaw: headPose[p4 + 3], ax, veh: ph.veh, ped: ph.ped, flags: L[6], offset: L[4], cx: L[0], cz: L[1], roadIdx: headSign[i], roadKo: rs?.[0] || '', roadEn: rs?.[1] || '', roadNums: rnHead[i]?.nums || null });
+        heads.push({ x: headPose[p4], y: headPose[p4 + 1], z: headPose[p4 + 2], yaw: headPose[p4 + 3], ax, veh: ph.veh, ped: ph.ped, flags: L[6], offset: L[4], cx: L[0], cz: L[1], roadIdx: headSign[i], roadKo: rs?.[0] || '', roadEn: rs?.[1] || '', roadNums: rnHead[i]?.nums || null, plate: !headHide[i] });
       }
       return { simTime, totalSignals: lights.length, realSignalsLoaded, activeHeads: activeHeadCount, glbSignalReady, heads };
     },
