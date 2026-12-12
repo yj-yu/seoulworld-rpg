@@ -6,6 +6,7 @@
 // 서울 밖 전국은 16 km 타일(public/korea/rw_*.json)을 필요할 때 받고, 높이는 지형에서 그때 구한다.
 // 선로 위 역 건물(선상역사)은 기둥 위 상자로 같은 메시에. 메시 3개(그리기 3번). 플레이어 1.5 km 안만(저사양 750 m), 250 m 움직이면 다시 만든다(생성기로 프레임마다 3 ms씩 나눠 만들고 다 되면 바꿈).
 // 서울 데이터도 4 km 타일(public/rail/s_*.json)로 근처만 받는다. 땅 높이가 늦게 오면(지형 타일) 4초마다 확인해 다시 만든다.
+import { airportRun, approachPier, approachY, keepMast, tileApproach } from './han-tracks.js';
 import { RAIL_STATIONS } from './rail-corridors.js';
 // [BLDG-A] 역 구간 선로 잇기(추정): rw 타일의 지방 일반 선로가 역 안에서 끊긴 곳(동대구: 역 양쪽 160~300 m에서 모든 조각이 끝나 약 380 m 빔, 덮인 역 구간이 OSM
 // 가공에서 빠진 것으로 보임)을 잇는다. 다른 조각과 끝점을 나누지 않는 끝(자유 끝) 두 개가 100~450 m 떨어져 있고, 두 끝의 바깥 방향이 서로 마주 보며(각 끝 방향과
@@ -224,15 +225,20 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
   const tracksOf = (px, pz) => {
     const out = [], gx0 = Math.floor((px - R - 200) / 1000), gx1 = Math.floor((px + R) / 1000), gz0 = Math.floor((pz - R - 200) / 1000), gz1 = Math.floor((pz + R) / 1000);
     for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const [cls, a] of SD.t[gx + ',' + gz] || []) {
-      const p = decodeTrack(a);
-      if ((p[0][0] - px) ** 2 + (p[0][1] - pz) ** 2 < (R + 200) ** 2) out.push([cls, p]);
+      const p = tileApproach(cls, decodeTrack(a));
+      if (p.length > 1 && (p[0][0] - px) ** 2 + (p[0][1] - pz) ** 2 < (R + 200) ** 2) out.push([cls, p]);
     }
     if (Math.hypot(px - 5346, pz - 568) < R + 150) out.push(...wangsimni);
     if (nearYongsan(px, pz)) out.push(...yongsan);
+    // OSM 405672584. Short missing joint north of Hangang B, estimated grade.
+    if (Math.hypot(px+1857,pz-4719)<R+200) out.push([0,tileApproach(0,[[-1853.3,4714.7,16.5,0],[-1860.8,4723.8,15.2,0]])]);
     for (const k of ktiles(px, pz)) for (const [cls, a] of KT.get(k)?.t || []) {
       const p = []; let x = 0, z = 0, s = 0, near = false;
       for (let i = 0; i < a.length; i += 3) { x += a[i]; z += a[i + 1]; s += a[i + 2]; p.push([x / 10, z / 10, (s >> 2) / 10, s & 3]); if (!near && (x / 10 - px) ** 2 + (z / 10 - pz) ** 2 < R * R) near = true; }
-      if (near) { p.kr = 1; out.push([cls, p]); }
+      if (near) {
+        const q = tileApproach(cls,p);
+        if (q.length > 1) { q.kr = 1; out.push([cls,q]); }
+      }
     }
     return out;
   };
@@ -291,7 +297,7 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
           i = j;
         }
         for (const s of S) { const kk = Math.floor(s[0] / 20) + ',' + Math.floor(s[1] / 20); (kG.get(kk) || kG.set(kk, []).get(kk)).push(s); }
-        if (cls === 0) newTrk.push(S.map(s => [s[0], s[1], s[2]]));
+        if (cls === 0) newTrk.push(airportRun(S).map(s => [s[0], s[1], s[2]]));
       }
       if (p[0][3] != 1) newProbes.push([p[0][0], p[0][1], gnd(p[0][0], p[0][1], 0)]);
       let lastPier = -99;
@@ -328,7 +334,7 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
           quad(O(a, -2.6, 1), O(a, -2.4, 1), O(b, -2.4, 1), O(b, -2.6, 1), C_CON); quad(O(a, 2.4, 1), O(a, 2.6, 1), O(b, 2.6, 1), O(b, 2.4, 1), C_CON);
           // 교각
           const g0 = gnd(a[0], a[1], a[2]);
-          if (a[2] - g0 > 3 && a[4] - lastPier >= 25) {
+          if (a[2] - g0 > 3 && a[4] - lastPier >= 25 && (!p.approach || approachPier(a[0],a[1]))) {
             lastPier = a[4];
             const col = (o0, o1, d0, d1, y0, y1, c) => {
               const ux = dx / L, uz = dz / L, Q = (o, d, y) => [a[0] + nx * o + ux * d, y, a[1] + nz * o + uz * d];
@@ -442,14 +448,14 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     }
     const ms = [];
     const gx0 = Math.floor((px - R) / 1000), gx1 = Math.floor((px + R) / 1000), gz0 = Math.floor((pz - R) / 1000), gz1 = Math.floor((pz + R) / 1000);
-    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const m of SD.m[gx + ',' + gz] || []) if ((m[0] - px) ** 2 + (m[1] - pz) ** 2 < R * R) ms.push(m);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const m of SD.m[gx + ',' + gz] || []) if ((m[0] - px) ** 2 + (m[1] - pz) ** 2 < R * R && keepMast(m)) ms.push(m);
     // 서울 밖 전주 [x, z, yaw, est, 고가]
-    for (const k of ktiles(px, pz)) for (const m of KT.get(k)?.m || []) if ((m[0] - px) ** 2 + (m[1] - pz) ** 2 < R * R) { const c = m.slice(); c.kr = 1; c.br = m[4]; ms.push(c); }
+    for (const k of ktiles(px, pz)) for (const m of KT.get(k)?.m || []) if ((m[0] - px) ** 2 + (m[1] - pz) ** 2 < R * R && keepMast(m)) { const c = m.slice(); c.kr = 1; c.br = m[4]; ms.push(c); }
     if (ms.length) {
       masts = new THREE.InstancedMesh(mgeo, mmat, ms.length); masts.name = 'railway-masts'; masts.frustumCulled = false;
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
       // 전주 받침 높이: 지상은 땅, 고가 위는 저장된 상판 높이(땅보다 3 m 넘게 높으면)
-      ms.forEach((m, i) => { const g = gnd(m[0], m[1], m[2]), y = m.kr ? (m.br ? kNear(m[0], m[1], 5)?.[2] ?? g : g) : m[2] - g > 3 ? m[2] : g; masts.setMatrixAt(i, m4.compose(v.set(m[0], y, m[1]), q.setFromAxisAngle(up, m.kr ? m[2] : m[3]), one)); });
+      ms.forEach((m, i) => { const g = gnd(m[0], m[1], m[2]), y = m.kr ? (m.br ? kNear(m[0], m[1], 5)?.[2] ?? g : g) : Math.max(m[2] - g > 3 ? m[2] : g, approachY(m[0],m[1])); masts.setMatrixAt(i, m4.compose(v.set(m[0], y, m[1]), q.setFromAxisAngle(up, m.kr ? m[2] : m[3]), one)); });
       scene.add(masts);
     }
   }

@@ -8,7 +8,7 @@ import {
 import { buildSignChunkMesh, createSignChunkTask, setSignBrands } from './signs.js';
 import { SEOUL_HERO_LANDMARKS, SEOUL_ORIGIN, heroLandmarkExclusion, inHeroLandmarkExclusion } from './districts.js';
 import { disposeObject3D, dropCpu } from './zero-hitch.js';
-import { HAN_BRIDGE_PACKED, bridgeSurfaceAt, bridgeCeilAt, pushBridgeWalls } from './han-geo.js';
+import { getWorkerBridges, bridgeSurfaceAt, bridgeCeilAt, pushBridgeWalls } from './han-geo.js';
 import { HAN_RIVER_SPINE, HAN_PAL } from './hanriver.js';
 import { inCgcBand, cgcFloorAt, cgcBBox, buildCgcMeshes } from './cheonggyecheon.js';
 import { loadGlbGeometries } from './glb-lite.js';
@@ -880,13 +880,7 @@ export function createChunkStreamer(scene, manifest, overviewBuf, hlodBuf, zeroH
     });
     workers.push(sl);
   }
-  const hanB = (HAN_BRIDGE_PACKED || []).map(a => {
-    const [, w, x1, z1, ux, uz, sw0, sw1] = a, nx = -uz, nz = ux; let s0 = sw0, s1 = sw1;
-    for (let i = 8; i + 6 < a.length; i += 7) { s0 = Mn(s0, a[i + 1]); s1 = Mx(s1, a[i + 5]); }
-    const hw = w * .5 + 80, xs = [], zs = [];
-    for (const s of [s0, s1]) for (const o of [-hw, hw]) { xs.push(x1 + ux * s + nx * o); zs.push(z1 + uz * s + nz * o); }
-    return { w, x1, z1, ux, uz, nx, nz, sw0, sw1, s0, s1, D: a[8], sA: a[9], yA: a[10], sa: a[11], sb: a[12], sB: a[13], yB: a[14], x0: Mn(...xs), x1b: Mx(...xs), z0: Mn(...zs), z1b: Mx(...zs) };
-  });
+  const hanB = getWorkerBridges();
   let communityData = null, commSignsMap = new Map(), treeClearC = [];
   const O = SEOUL_ORIGIN, toX = lo => (lo - O.lon) * O.kx, toZ = la => (O.lat - la) * O.kz;
   const lmEx = SEOUL_HERO_LANDMARKS.map(l => heroLandmarkExclusion(l, toX, toZ));

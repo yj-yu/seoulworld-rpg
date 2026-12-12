@@ -322,7 +322,7 @@ function build(items, ch, [B, ways]) {
         if (y - g < 2.5 || onGround(x, z, .8) || han.some(b => {
           const dx = x - b.x1, dz = z - b.z1, s = dx * b.ux + dz * b.uz;
           const cap = hw * abs(ux*b.ux + uz*b.uz) + .8;
-          return s >= b.sA && s <= b.sB && abs(dz * b.ux - dx * b.uz - (b.off?.[Math.round(s)+512] || 0)) < b.w * .5 + cap;
+          return s >= b.sA && s <= b.sB && abs(dz * b.ux - dx * b.uz - (b.off?.[Math.round(s)] || 0)) < b.w * .5 + cap;
         })) continue;
         box(B, x, y - 1.45, z, .8, .45, w, steel, ux, uz, -1);
         for (const o of w >= 3.4 ? [-hw + .4, hw - .4] : [0]) box(B, x - uz * o, g - .3, z + ux * o, .55, y - 1.15 - g, .55, steel, ux, uz, -1);
@@ -367,7 +367,7 @@ export function medianBarriers(B, ways, inCh) {
         // 한강 교량 접속부는 others에 없는 독립 노면이다. 폭 전체에서 차단벽을 끊는다.
         const open = !inCh(Q[i]) || bridges.some(b => {
           const dx = x - b.x1, dz = z - b.z1, s = dx * b.ux + dz * b.uz;
-          if (s < b.sA - 4 || s > b.sB + 4 || abs(dz*b.ux - dx*b.uz - (b.off?.[Math.round(s)+512] || 0)) > b.w*.5 + 2) return false;
+          if (s < b.sA - 4 || s > b.sB + 4 || abs(dz*b.ux - dx*b.uz - (b.off?.[Math.round(s)] || 0)) > b.w*.5 + 2) return false;
           const dy = s < b.sa ? b.yA + (b.D-b.yA)*max(0,s-b.sA)/max(1,b.sa-b.sA)
             : s > b.sb ? b.yB + (b.D-b.yB)*max(0,b.sB-s)/max(1,b.sB-b.sb) : b.D;
           return abs(ht(x,z) - dy) < 2;

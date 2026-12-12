@@ -62,7 +62,9 @@ const inBuilding = (x, z, y) => { for (const e of bGrid.get(gk(x, z)) || []) if 
 const inRoad = (x, z) => { for (const e of rGrid.get(gk(x, z)) || []) if (segD(x, z, e[0], e[1], e[2], e[3]) < e[4]) return true; return false; };
 
 // 한강 다리 축(다리 모델이 철교까지 그림)
-const HAN = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/han-river.json'), 'utf8')).bridges.map(b => [...xz(b[2], b[1]), ...xz(b[4], b[3])]);
+// Dedicated rail spans take over at the surveyed anchors in tileApproach.
+// Do not cut their approaches 45 m before the deck during a fresh bake.
+const HAN = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/han-river.json'), 'utf8')).bridges.filter((_, i) => ![1,6,10,20].includes(i)).map(b => [...xz(b[2], b[1]), ...xz(b[4], b[3])]);
 const nearHan = (x, z) => HAN.some(b => segD(x, z, ...b) < 45);
 
 const J = JSON.parse(fs.readFileSync(RAW, 'utf8'));

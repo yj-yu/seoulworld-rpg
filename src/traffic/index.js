@@ -343,6 +343,9 @@ export function buildRoadGraph(mapRoads, places, zones, mapOW, mapW) {
     }
     const pts = fArr(arr.length), h = classifyHanEdge(pts.set(arr) || pts);
     if (h === 2) { maskedHanEdges += 2; return; }
+    // The two one-lane U-turns on Nodeul Island inherit the 18 m
+    // carriageway width in mapRoads. Match their start coordinates, not IDs.
+    if (h && arr.length>=10 && (arr[0]===-1670 && arr[1]===5366 || arr[0]===-1708 && arr[1]===5491)) w = 3.8;
     const n = arr.length, rev = fArr(n);
     for (let i = 0; i < n; i += 2) { rev[n - 2 - i] = arr[i]; rev[n - 1 - i] = arr[i + 1]; }
     for (const [a, b, P, s] of [[u, v, pts, 1], [v, u, rev, -1]]) {

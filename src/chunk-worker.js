@@ -32,13 +32,13 @@ function polyBB(P, ax = 1, az = 0) {
 function hanHit(x, z, ux, uz, m) {
   for (const b of I.hanBridges) {
     if (x < b.x0 || x > b.x1b || z < b.z0 || z > b.z1b || m != 3 && abs(ux * b.ux + uz * b.uz) <= (m == 1 ? .3 : .72)) continue;
-    const px = x - b.x1, pz = z - b.z1, s = px * b.ux + pz * b.uz, sA = b.sA ?? b.s0, sB = b.sB ?? b.s1;
-    if (abs(px * b.nx + pz * b.nz) > b.w * .5 + [s > b.sw0 + 120 && s < b.sw1 - 120 ? 8 : -.5, 10, 18, 2.2][m]) continue;
+    const px = x - b.x1, pz = z - b.z1, s = px * b.ux + pz * b.uz, {sA,sB,D,sa,sb} = b;
+    if (abs(px * b.nx + pz * b.nz - (b.off?.[round(s)] || 0)) > b.w * .5 + [s > b.sw0 + 120 && s < b.sw1 - 120 ? 8 : -.5, 10, 18, 2.2][m]) continue;
     if (!(m & 1)) { if (s >= sA + 4 && s <= sB - 4) return 1; continue; }
-    const { D, sa, sb } = b, mg = m == 3 ? 4 : 16;
-    if (D == null || s < sA - mg || s > sB + mg) continue;
-    const sc = clamp(s, sA, sB), r = (y0, y1, a, e) => y0 + (y1 - y0) * (sc - a) / max(1e-6, e - a);
-    return sc <= sa ? r(b.yA, D, sA, sa) : sc >= sb ? r(D, b.yB, sb, b.sB) : D;
+    const mg = m == 3 ? 4 : 16;
+    if (s < sA - mg || s > sB + mg) continue;
+    const sc = clamp(s, sA, sB);
+    return sc < sa ? D + (b.yA-D)*(sa-sc)/(sa-sA) : sc > sb ? D + (b.yB-D)*(sc-sb)/(sB-sb) : D;
   }
   return null;
 }
@@ -709,6 +709,7 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
           ys[i] = max((on && !isLow ? d0[i] : g[i]) + dy + eh[e], on && ht(...P[i], 1) == 3 ? wf : -INF);
         });
         if (tot) smoothDeck(ys, dist, tot, isLow);
+        SM?.h?.(P,ys);
         if (isNear) { r.pts = P; r.ys = ys; }
         for (let i = 0; i < last; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1]; eAdd(ax, az, bx, bz, [ax, az, bx, bz, ys[i], ys[i + 1], w * .5, wi], w * .5 + 3); }
         const vp = P.slice(), vy = ys.slice();

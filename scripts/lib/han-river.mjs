@@ -8,4 +8,4 @@ import { setHanBridgePacked, HAN_RIVER_URL } from '../../src/han-geo.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const HAN_RIVER = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', HAN_RIVER_URL), 'utf8'));
-setHanBridgePacked(HAN_RIVER.packed);
+setHanBridgePacked(HAN_RIVER.packed, HAN_RIVER.rail);
