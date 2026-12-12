@@ -500,7 +500,7 @@ export async function createPhone({ G, THREE, assetUrl = U, toast, safeTeleport,
     home: [() => {
       const h = sv.home, S = shops(), hd = h ? dd(h) : 0;
       const top = h ? card(`${T.myHome} ${m(`${esc(h.name)}, ${dist(hd)}`)}`, btn(T.goHome, async () => { close(); fl.style.background = '#000'; fl.style.opacity = 1; await new Promise(r => setTimeout(r, 400)); await safeTeleport(h.x, h.z, h.name); fl.style.opacity = 0; }, 'g')
-        + btn(hd < 40 ? T.rest : T.restFar, () => { const ps = ws.todPresets || [], i = (ps.findIndex(t => t.id === G.env.tod) + 1) % ps.length; G.env.applyTod(i); toast(f('rested', { t: ps[i]?.label || '' })); refresh(); }, 'k', hd >= 40)
+        + btn(hd < 40 ? T.rest : T.restFar, () => { const ps = ws.todPresets || [], i = (ps.findIndex(t => t.id === G.env.tod) + 1) % ps.length; G.env.applyTod(i); toast(f('rested', { t: ps.find(t => t.id === G.env.tod)?.label || '' })); refresh(); }, 'k', hd >= 40)
         + btn(T.goIn, () => { close(); G.enterHome?.(); }, 'g') + btn(T.homeNav, () => setNav(h), 'k')) : card(T.myHome, m(T.noHome));
       if (S === undefined) return top + wait;
       const ag = near(S.filter(x => x.c === 4 && /공인중개|부동산/.test(x.name)), 1, 1500)[0]?.[1];
@@ -545,7 +545,7 @@ export async function createPhone({ G, THREE, assetUrl = U, toast, safeTeleport,
       return `<div class=card style="text-align:center"><div style="font-size:42px;font-weight:800">${L.tempC != null ? R(L.tempC) + '°' : '-'}</div><b>${esc(w.label || '')}</b>${m('<br>' + f('wind', { s: L.windSpeedMs?.toFixed?.(1) ?? '-', d: J.dir[R(((L.windDirDeg || 0) % 360) / 45) % 8] }))}${note(L.updatedAt ? T.live : T.dflt)}${L.pm25 != null ? note(`PM2.5 ${R(L.pm25)}, PM10 ${R(L.pm10 ?? 0)} ㎍/㎥`) : ''}</div>`
         + fcView()
         + h4(T.wxSet) + '<div class=chips>' + (w.modes || []).map(x => chip(x === w.mode, (w.labels || {})[x] || x, () => w.setWeather(x))).join('') + '</div>'
-        + h4(T.todSet) + '<div class=chips>' + (ws.todPresets || []).map((t, i) => chip(t.id === E.tod, t.label, () => E.applyTod(i))).join('') + '</div>';
+        + h4(T.todSet) + '<div class=chips>' + (ws.todPresets || []).map((t, i) => chip(t.id === E.tod, t.label, () => E.pinnedTod ? E.pinTod(t.id) : E.applyTod(i))).join('') + '</div>';
     }],
     pay: [() => {
       const Q = quests(); if (!Q) return wait;

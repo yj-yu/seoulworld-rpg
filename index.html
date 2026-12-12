@@ -425,6 +425,12 @@
     <div class="ui-body" data-p="set">
       <div class="ui-row"><div><b>Language, 언어</b><small>화면 문구만 바꾸고 간판과 지명은 한국어로 둡니다</small></div><div class="ui-seg ui-lang" translate="no"><button type="button" data-lang="ko">한국어</button><button type="button" data-lang="en">English</button></div></div>
       <div class="ui-row"><div><b>그래픽 화질</b><small>자동은 끊기면 알아서 낮춥니다</small></div><div class="ui-seg" data-s="q"><button type="button" data-v="">자동</button><button type="button" data-v="low">낮음</button><button type="button" data-v="med">보통</button><button type="button" data-v="high">높음</button><button type="button" data-v="ultra" class="ui-app-only">최고</button></div></div>
+      <div class="ui-row" id="ui-sky" hidden>
+        <div><b>시간대 고정</b><small>혼자 할 때 하늘과 조명을 고정합니다. 시민의 일과는 계속됩니다.</small></div>
+        <div class="ui-seg" role="group" aria-label="시간대 고정">
+          <button type="button" data-sky="">자동</button><button type="button" data-sky="morning">아침</button><button type="button" data-sky="noon">낮</button><button type="button" data-sky="sunset">노을</button><button type="button" data-sky="night">밤</button>
+        </div>
+      </div>
       <div class="ui-row"><div><b>배터리 절약</b><small>초당 30프레임으로 제한해 발열과 배터리 소모를 줄입니다</small></div><button type="button" class="ui-tog" data-g="bat"><i></i></button></div>
       <div class="ui-row"><div><b><span class="uc-kb">마우스, 터치 감도</span><span class="uc-tc">화면 끌기 감도</span></b></div><div class="ui-ctl"><input type="range" min="0.3" max="2.5" step="0.1" data-r="sens" aria-label="감도"><output></output></div></div>
       <div class="ui-row"><div><b>시점 상하 반전</b></div><button type="button" class="ui-tog" data-g="inv"><i></i></button></div>

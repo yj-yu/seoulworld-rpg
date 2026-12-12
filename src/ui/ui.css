@@ -42,6 +42,8 @@
 .ui-li .ui-b { padding: 6px 10px; }
 .ui-in { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-hi); background: rgba(0, 0, 0, .3); color: #fff; font: 600 13px Pretendard Variable, sans-serif; outline: none; }
 .ui-empty { margin: 8px 0; line-height: 1.6; }
+#ui-sky[hidden] { display: none; }
+#ui-sky .ui-seg { flex-shrink: 0; max-width: 100%; box-sizing: border-box; }
 .ui-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 2px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .ui-row > div:first-child { display: flex; flex-direction: column; gap: 2px; }
 .ui-row b { color: #fff; font-size: 13.5px; font-weight: 700; }

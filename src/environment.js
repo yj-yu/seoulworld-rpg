@@ -39,6 +39,29 @@ export function adaptiveDpr(renderer) {
   };
 }
 
+// 하늘만 고정한다. 시민의 일과와 실제 날씨는 계속 진행하고, 해제하면 가장 최근 자동 요청을 반영한다.
+export function skyLock(presets, current, apply, offline) {
+  let resume = -1;
+  return {
+    get pinnedTod() { return resume < 0 ? '' : presets[current()].id; },
+    pinTod(id) {
+      const i = presets.findIndex(p => p.id === id);
+      if (i >= 0 && offline()) {
+        if (resume < 0) resume = current();
+        if (current() !== i) apply(i);
+      } else if (resume >= 0) {
+        const prev = resume; resume = -1;
+        if (current() !== prev) apply(prev);
+      }
+    },
+    applyTod(i, automatic = false) {
+      if (resume < 0) return apply(i);
+      if (automatic && presets[i]) resume = i;
+      return presets[current()];
+    },
+  };
+}
+
 export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, hemi, streamer, overviewMaterial, landmarks = null, onToast, here = null }) {
   let qTok = 0, todIndex = 0, cutaway = false, qualityIdx = 0, envRT = null, disposed = false;
   const skyglow = { value: 0 }, hAmt = { value: .08 }, ovc = { value: 0 };
@@ -235,8 +258,10 @@ export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, h
   }
 
   applyTod(0);
+  const lock = skyLock(TOD_PRESETS, () => todIndex, applyTod, () => globalThis.__game?.online?.status().state === 'offline');
   return {
-    applyTod, cycleTod, setOvercast, toggleCutaway, setQuality, cycleQuality, togglePerf, recordFrame, dispose,
+    applyTod: lock.applyTod, pinTod: lock.pinTod, get pinnedTod() { return lock.pinnedTod; },
+    cycleTod, setOvercast, toggleCutaway, setQuality, cycleQuality, togglePerf, recordFrame, dispose,
     sampleFps: dpr.sample, get quality() { return QO[qualityIdx]; },
     syncLandmarks: () => { landmarks?.setTod?.(curP || TOD_PRESETS[todIndex]); landmarks?.setCutaway?.(cutaway); },
     get tod() { return TOD_PRESETS[todIndex].id; },

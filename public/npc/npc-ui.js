@@ -151,7 +151,7 @@ export function create(X) {
     const L = ui.lv, n = life.n, h = S.simClockH = ((S.simClockH ?? effH()) + dt / SECONDS_PER_HOUR) % 24, b = planAt(n, h), ti = todIdx(h), g = G();
     const today = syncDay(life, h);
     life.sleeping = b && sleepPeriod(n, b, h);
-    if (env && env.tod !== L.t[ti]) env.applyTod(ti);
+    if (env && (env.pinnedTod || env.tod !== L.t[ti])) env.applyTod(ti, true);
     if (!b) return;
     const an = n.anchors[b[3]] || n.anchors.home, tx = toX(an.lon), tz = toZ(an.lat), d = round(d2(tx, tz, px, pz)), k = b[0] + b[2];
     life.atBed = life.sleeping && d <= 45;

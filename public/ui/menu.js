@@ -35,6 +35,19 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
   }, 2e3);
   apply();
 
+  // 접속을 시작하면 바로 자동으로 돌아간다. 잠금은 이번 세션에만 적용한다.
+  const sky = $('ui-sky');
+  function showSky() {
+    const solo = G()?.online?.status().state === 'offline';
+    sky.hidden = !solo;
+    if (!solo && env.pinnedTod) env.pinTod('');
+    if (solo) for (const b of sky.querySelectorAll('button')) {
+      const chosen = b.dataset.sky === env.pinnedTod;
+      b.classList.toggle('on', chosen); b.setAttribute('aria-pressed', chosen);
+    }
+  }
+  new MutationObserver(showSky).observe($('net-btn'), { childList: true });
+
   function render(t = tab) {
     tab = t;
     for (const b of root.querySelectorAll('.ui-tabs button')) b.classList.toggle('on', b.dataset.t === t);
@@ -48,6 +61,7 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
     $('ui-favs').innerHTML = s.places.slice(0, 6).map((q, i) => `<button type="button" class="ui-b" data-go="${i}">⭐ ${esc(q.n)}</button>`).join('');
     for (const b of root.querySelectorAll('[data-g]')) { b.classList.toggle('on', !!s[b.dataset.g]); b.setAttribute('aria-pressed', !!s[b.dataset.g]); }
     const r = root.querySelector('[data-r]'); r.value = s.sens; r.nextElementSibling.textContent = s.sens.toFixed(1);
+    if (t === 'set') showSky();
     if (t === 'quick') hub();
     if (t === 'help') $('ui-help').innerHTML = [...Object.values(window.__keyHelp || {}).map(([a, , rows]) => [a, rows]), ...extra]
       .map(([a, rows]) => `<section><h4>${esc(a)}</h4>${rows.map(([l, k]) => `<div><span>${esc(l)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</section>`).join('');
@@ -112,7 +126,7 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
     mark() { const g = goal(); if (!g) return; map.dest = { x: g[1], z: g[2], label: g[0] }; close(); toast(`🧭 오늘의 목적지 ${g[0]}, 지도에 표시했어요. Z를 누르면 자동으로 갑니다`); },
     door() { const l = doorSpots().filter(([, x, z]) => Math.hypot(x - P.x, z - P.z) > 300), r = l[Math.random() * l.length | 0]; if (!r) return; close(); toast('🎲 무작위 여행을 떠납니다...'); safeTeleport(r[1], r[2], r[0]); },
     photo() { close(); photo(1); },
-    reset() { Object.assign(s, { ...DEF, places: s.places, guide: 1 }); save(); env.setQuality(D.body.classList.contains('mb-touch') ? 'low' : 'high'); apply(); render(); },
+    reset() { env.pinTod(''); Object.assign(s, { ...DEF, places: s.places, guide: 1 }); save(); env.setQuality(D.body.classList.contains('mb-touch') ? 'low' : 'high'); apply(); render(); },
   };
 
   root.addEventListener('click', e => {
@@ -121,6 +135,7 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
     const d = b.dataset, g = b.parentElement.dataset.s;
     if (b.classList.contains('ui-x')) return close();
     if (d.t) return render(d.t);
+    if (d.sky != null) { env.pinTod(d.sky); return showSky(); }
     if (d.k) { close(); return press(d.k, !!d.sh); }
     if (d.c) { close(); return $(d.c)?.click(); }
     if (d.a) return ACT[d.a]();
@@ -217,7 +232,7 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
   setInterval(() => {
     const t = env.tod, b = TH[t] || TH.noon, sim = G()?.npc?.simH, now = performance.now(); if (G() && !G().clockH) G().clockH = clockH;
     cH = t !== cT ? b[0] : Math.min(b[1] - .02, cH + (now - cL) / 9e4); cT = t; cL = now;
-    const h = (sim ?? cH) % 24, tx = `<i>${TI[t] || '🕐'} </i>${String(~~h).padStart(2, '0')}:${String(~~(h % 1 * 60)).padStart(2, '0')}`;
+    const h = (sim ?? cH) % 24, tx = `<i>${env.pinnedTod ? '🔒' : TI[t] || '🕐'} </i>${String(~~h).padStart(2, '0')}:${String(~~(h % 1 * 60)).padStart(2, '0')}`;
     if (clk.dataset.t !== tx) clk.innerHTML = clk.dataset.t = tx; clk.hidden = false; // 그림은 <i> (세로 폰은 좁아 숫자만)
   }, 1e3);
   clk.onclick = () => { clk.blur(); env.cycleTod(); };

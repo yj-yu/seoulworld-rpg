@@ -70,9 +70,10 @@ export function createTwin(G = G0()) {
   async function syncSky(quiet) {
     const L = await refreshLive(true), env = G?.env, wx = G?.weather;
     const scene = L?.sun?.scene || sunNow().scene, want = TOD_ORDER.indexOf(scene);
-    if (env?.applyTod && env.tod !== scene && want >= 0) { env.applyTod(want); if (env.tod !== scene) for (let i = 0; i < 4 && env.tod !== scene; i++) env.applyTod(i); env.syncLandmarks?.(); }
+    if (env?.pinnedTod && want >= 0) env.applyTod(want, true);
+    else if (env?.applyTod && env.tod !== scene && want >= 0) { env.applyTod(want); if (env.tod !== scene) for (let i = 0; i < 4 && env.tod !== scene; i++) env.applyTod(i); env.syncLandmarks?.(); }
     if (wx?.setWeather && L?.weather) wx.setWeather(L.mode, true, false, L.weather.code === 45 || L.weather.code === 48);
-    S.msg = t(`게임을 실제에 맞췄습니다: ${TOD_L[scene][0]}, ${L?.weather ? WX_L[L.mode][0] : '날씨 자료 없음'}`, `Matched the game to reality: ${TOD_L[scene][1]}, ${L?.weather ? WX_L[L.mode][1] : 'no weather data'}`);
+    S.msg = env?.pinnedTod ? t('시간대 고정 중입니다. 설정에서 자동으로 바꿀 수 있습니다.', 'Time of day is locked. Select Auto in Settings to resume.') : t(`게임을 실제에 맞췄습니다: ${TOD_L[scene][0]}, ${L?.weather ? WX_L[L.mode][0] : '날씨 자료 없음'}`, `Matched the game to reality: ${TOD_L[scene][1]}, ${L?.weather ? WX_L[L.mode][1] : 'no weather data'}`);
     if (open) render(); else if (!quiet) G?.ui?.toast?.(S.msg);
     return { scene, mode: L?.weather ? L.mode : null, live: L };
   }
