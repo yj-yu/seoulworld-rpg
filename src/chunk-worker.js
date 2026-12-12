@@ -630,7 +630,29 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
   };
   const onGround = isNear ? (x, z, pad) => street(x, z, pad, -1) : null;
   const roadStep = isNear ? 3 : 12, sm = t => (t = clamp(t, 0, 1)) * t * (3 - 2 * t), elevList = [], [eAdd, eAt] = grid25();
-  const smA = (a, k) => { for (; k--; ) for (let i = 1; i + 1 < a.length; i++) a[i] = .25 * a[i - 1] + .5 * a[i] + .25 * a[i + 1]; };
+  // 지도 꼭짓점이 몰린 곳에서도 일정한 거리로 상판을 고른다. 양 끝의 접속 높이는 고정한다.
+  const smoothDeck = (ys, dist, length, low) => {
+    if (ys.length < 3 || !length) return;
+    const n = ceil(length / 3), a = new Float64Array(n + 1);
+    a[0] = ys[0]; a[n] = ys.at(-1);
+    for (let i = 1, j = 1; i < n; i++) {
+      const s = length * i / n;
+      while (dist[j] < s) j++;
+      a[i] = mix(ys[j - 1], ys[j], (s - dist[j - 1]) / (dist[j] - dist[j - 1]));
+    }
+    for (let k = low ? 16 : 160; k--; ) {
+      let prev = a[0];
+      for (let i = 1; i < n; i++) {
+        const y = a[i];
+        a[i] = .25 * (prev + a[i + 1]) + .5 * y;
+        prev = y;
+      }
+    }
+    for (let i = 1; i + 1 < ys.length; i++) {
+      const u = dist[i] * n / length, j = min(n - 1, fl(u));
+      ys[i] = mix(a[j], a[j + 1], u - j);
+    }
+  };
   const extPt = (a, b, e) => { const l = dst(a, b) || 1; return [...lp(a, b, -e, l), e / l]; };
   // 입체 도로 구조물(public/structs/road-structs.js, 번들 밖): 육교,계단,터널 입구를 그리고, 걸을 수 있는 상판,계단 길은 아래 roadSegs의 ways.filter에 더한다
   SM?.(ch, roadB, isNear && ways);
@@ -662,11 +684,14 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
         const hy = maskHan ? hanHit(p[0], p[1], ux, uz, 1) : null;
         return [exp ? !!(r.f & (e ? RFLAG_CONT1 : RFLAG_CONT0)) || hy != null : max(abs(p[0] - hcx0 - 250), abs(p[1] - hcz0 - 250)) > 228 || brE[sk(p)]?.[0] > 1, hy];
       });
+      const E = [0, last].map(i => SM?.e?.(sk(P[i])));
+      // 높이 상한 0인 교대는 주변 평균 지형 대신 접속 차로와 같은 지면에서 시작한다.
+      if (exp) for (const e of [0, 1]) if (E[e] === 0 && endC[e][1] == null) endC[e][0] = false;
       const c0 = endC[0][0], c1 = endC[1][0], isLow = exp ? tier == 3 && !c0 && !c1 : c > 0 && !(c0 && c1) && tot <= 45;
       if (exp ? (isLow ? tot >= 6 : tot >= 4 || c0 || c1) : (tot >= 22 || c0 || c1)) {
         const g = P.map(p => ht(...p)), d0 = P.map(p => datumAt(...p)), dy = isLow ? RY[c] : RY[0], wf = 3.55 + (isLow ? 1.5 : 4.5);
         // 램프 끝 높이 상한(public/data/deck-ends.json, scripts/build-deck-ends.mjs): 땅 끝에서 다리 줄기를 따라 잰 거리 x 기울기
-        const E = [0, last].map(i => SM?.e?.(sk(P[i]))), deckH = isLow ? .45 : min(r.dh || .45, (E[0] ?? E[1] ?? 99) / 2 + (E[1] ?? E[0] ?? 99) / 2);
+        const deckH = isLow ? .45 : min(r.dh || .45, (E[0] ?? E[1] ?? 99) / 2 + (E[1] ?? E[0] ?? 99) / 2);
         const eh = endC.map(([on, hy], e) => {
           const i = e ? last : 0, bh = E[e] ?? brE[sk(P[i])]?.[1] ?? deckH;
           return !on || isLow ? 0 : hy != null ? max(0, hy - d0[i] - dy) : bh;
@@ -684,7 +709,7 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
           const on = endC[e][0];
           ys[i] = max((on && !isLow ? d0[i] : g[i]) + dy + eh[e], on && ht(...P[i], 1) == 3 ? wf : -INF);
         });
-        smA(ys, isLow ? 16 : 64);
+        smoothDeck(ys, dist, tot, isLow);
         if (isNear) { r.pts = P; r.ys = ys; }
         for (let i = 0; i < last; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1]; eAdd(ax, az, bx, bz, [ax, az, bx, bz, ys[i], ys[i + 1], w * .5, wi], w * .5 + 3); }
         const vp = P.slice(), vy = ys.slice();
