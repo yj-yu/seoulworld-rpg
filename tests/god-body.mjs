@@ -54,7 +54,7 @@ assert.ok(s.by.me, 'me 는 지우지 않는다'); assert.ok(Object.keys(s.by).le
 assert.equal(s.cur, 'u' + (KEEP + 4));
 // 한 몸의 값은 한 곳에만: 지금 몸 칸은 비워 두고 저장 키에 둔다
 assert.equal(s.by[s.cur].d, null);
-assert.ok(STORE && Object.keys(SCOPE).length === 6);
+assert.ok(STORE && Object.keys(SCOPE).length === 8);
 
 // 6) 지갑, 능력 추정의 범위
 assert.ok(walletOf({ uuid: 'z', age: 22, occupation: '대학생' }) <= 260000);
@@ -120,4 +120,22 @@ console.log('god-body family and wallet: ok');
   assert.ok(Number.isFinite(pr.ls) && pr.b5?.length === 5 || Number.isFinite(pr.ls), '배우자 시민의 마음 상태');
   assert.notDeepEqual(PS.bigFive(P, PS.hashStr(sp.uuid), sp.age, 1), PS.bigFive(P, PS.hashStr(ch.uuid), sp.age, 1), '사람마다 다른 성격');
   console.log('god-body family citizens: ok');
+}
+
+// 9) 내가 한 일(시민의 기억)과 동네 소문은 몸의 것, 몸 저장에는 크기 상한
+{
+  const { BUDGET } = await import('../public/god/body.js');
+  const L2 = new Mem(), DEED = 'seoulsim.nim.key.deed', REP = 'seoulsim.nim.key.rep';
+  L2.setItem(DEED, JSON.stringify({ u1: ['x', '', 1] })); L2.setItem(REP, JSON.stringify({ 마포구: { k: 'x', t: 1 } }));
+  swap(L2, 'p1', () => ({}), 1e12);
+  assert.equal(L2.getItem(DEED), null, '새 몸은 내가 차로 친 일을 모른다'); assert.equal(L2.getItem(REP), null, '새 몸에는 동네 소문이 없다');
+  swap(L2, 'me', null, 1e12 + 1);
+  assert.deepEqual(J(L2, DEED), { u1: ['x', '', 1] }, '돌아오면 내 몸의 기억이 그대로');
+  /* 큰 몸 저장: 상한을 넘으면 오래된 시민 몸부터 잊는다 */
+  const L3 = new Mem(), big = 'ㄱ'.repeat(150000);
+  for (let i = 0; i < 6; i++) { L3.setItem('seoulworld-rpg.psy.v1', JSON.stringify({ b: big })); swap(L3, 'q' + i, () => ({ 'seoulworld-rpg.psy.v1': { b: big } }), 1e12 + i * 10); }
+  const S3 = L3.getItem(STORE);
+  assert.ok(S3.length <= BUDGET, '몸 저장 크기 ' + S3.length);
+  assert.ok(J(L3, STORE).by.me && J(L3, STORE).by.q5, '나와 지금 몸은 남는다');
+  console.log('god-body deeds and budget: ok');
 }

@@ -224,9 +224,14 @@ export const COVER_COL = [
   [0.24, 0.28, 0.12], // 11 농경지 (ESA WorldCover cropland, OSM farmland: 논밭 조각보, groundMottle로 초록,황토 섞음)
   [0.35, 0.30, 0.21], // 12 맨땅 (WorldCover bare: 공사장, 채석장, 하천 자갈; 바다 80m 이내는 모래로 바뀜)
   [0.40, 0.16, 0.12], // 13 육상 트랙 붉은 우레탄 (OSM surface tartan, 위성 지면 분류)
-  [0.13, 0.13, 0.14], // 14 노천 주차장 아스팔트 (Overture parking 면, 위성 지면 분류; 어둡고 b >= r 이라 지형 셰이더가 콘크리트 줄눈을 빼고 아스팔트로 그림)
+  [0.13, 0.13, 0.13], // 14 노천 주차장 아스팔트 (Overture parking 면, 위성 지면 분류; 어둡고 b >= r 이라 지형 셰이더가 콘크리트 줄눈을 빼고 아스팔트로 그림)
   [0.31, 0.43, 0.25], // 15 시가지 나무 무리 밑 그늘진 잔디 (위성 NDVI, 활엽수가 PROFILE[4][15] 밀도로 선다)
 ];
+
+// 16~31 주차 칸 선이 있는 아스팔트: 칸 방향 k(0~15, 90도를 16등분)를 b/r 비 1.001 + 0.02 k/15로 담는다(지터는 세 채널에 같이 곱해져 비는 그대로).
+//   b - r 이 0.004 미만이라 지형 셰이더의 물 판정(b - max(r, g))에 걸리지 않는다.
+//   지형 셰이더(streamer-shaders terrain)가 비를 읽어 2.5 m 칸, 5 m 깊이, 6 m 통로(16 m 주기) 흰 선을 그린다. 칸 배치는 추정.
+for (let k = 0; k < 16; k++) COVER_COL.push([0.13, 0.13, 0.13 * (1.001 + 0.02 * k / 15)]);
 
 function valueNoise(x, z, cell, s) {
   const fx = x / cell, fz = z / cell, i = Math.floor(fx), j = Math.floor(fz);

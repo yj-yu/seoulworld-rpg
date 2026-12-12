@@ -56,6 +56,7 @@ const buildConsumers = {
   'route-shields.json': ['public/props-ext/route-shields.js'],
   'exit-signs.json': ['public/props-ext/exit-signs.js'],
   'speed-limits.json': ['public/carjack/street-traffic.js'],
+  'bus-lane-roads.json': ['public/traffic-ext/autopilot.js'],
   // 첫 시작 랜덤 시민 빙의 스폰 표 (index.html 부팅 스크립트가 받음, scripts/build-spawn-pool.mjs)
   'npc/spawn-pool.json': ['index.html'],
   // 시작 화면 '누구에게 깃들까' 카드 (public/npc/who-pick.js, scripts/build-who-pick.mjs)

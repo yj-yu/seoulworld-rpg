@@ -71,8 +71,25 @@ export function shopPeople({ G, N, room, O, name, kind, sk, J, hourNow, T, fmt, 
     : kind === 'cafe' ? [[0, 0.008, 0.08, 0.012, '#f3efe8'], [0, 0.055, 0.042, 0.09, '#f8f6f2'], [0, 0.1, 0.037, 0.004, '#5a3a22']] : [];
   const fm = FOOD.length ? new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), FM ||= new THREE.MeshStandardMaterial({ roughness: 0.5 }), seats.length * FOOD.length) : null;
   if (fm) { fm.count = 0; fm.frustumCulled = false; fm.layers.set(LAYER); room.group.add(fm); }
+  // 숟가락: 식당에서 먹는 손님마다 하나, 한 입(bite)에 맞춰 그릇과 입 사이를 오간다. 매 프레임 행렬만 바꾼다
+  const sm = kind === 'rest' ? new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), FM, seats.length) : null;
+  if (sm) { sm.count = 0; sm.frustumCulled = false; sm.layers.set(LAYER); sm.setColorAt(0, new THREE.Color('#c9ccd0')); for (let i = 1; i < seats.length; i++) sm.setColorAt(i, new THREE.Color('#c9ccd0')); room.group.add(sm); }
   const M4 = new THREE.Matrix4(), V = new THREE.Vector3(), S3 = new THREE.Vector3(), Qn = new THREE.Quaternion(), Cl = new THREE.Color();
   let foodDirty = true;
+  const Eu = new THREE.Euler();
+  function drawSpoons() {
+    if (!sm) return; let k = 0;
+    for (const p of P) {
+      if (p.st !== 'eat' || p.mode !== 'sit' || !p.seat) continue;
+      const s = p.seat, fy = sin(s.yaw), fz = cos(s.yaw), sc = (+p.c?.age || 30) < 13 ? 0.82 : 1;
+      const b = Math.pow(max(0, sin(clock * 1.5 + (p.ph || 0))), 2.2), l = p.q.lean || 0; // b: 손 위치 0 그릇, 1 입
+      const bx = s.x + fy * 0.42, bz = s.z + fz * 0.42, by = 0.84, mx = s.x + fy * (0.16 + l * 0.55) * sc, mz = s.z + fz * (0.16 + l * 0.55) * sc, my = 1.13 * sc - l * 0.25;
+      V.set(bx + (mx - bx) * b, by + (my - by) * b, bz + (mz - bz) * b);
+      Qn.setFromEuler(Eu.set(-0.35 - 0.6 * b, s.yaw, 0, 'YXZ')); // 그릇에서는 눕히고, 입 쪽에서는 손잡이가 아래로
+      sm.setMatrixAt(k++, M4.compose(V, Qn, S3.set(0.028, 0.006, 0.19)));
+    }
+    sm.count = k; sm.instanceMatrix.needsUpdate = true; Qn.identity();
+  }
   function drawFood() {
     if (!fm) return; let k = 0;
     for (const s of seats) {
@@ -151,9 +168,21 @@ export function shopPeople({ G, N, room, O, name, kind, sk, J, hourNow, T, fmt, 
     if (pay) { p.st = 'pay'; go(p, pay[0], pay[1], () => { p.st = 'pay'; p.wait = 3 + random() * 3; p.after = () => { p.st = 'out'; toDoor(); }; }); }
     else toDoor();
   }
-  // 홀 직원 일: 주문을 기다리는 탁자 -> 주문 받기, 준비된 탁자 -> 음식 나르기, 없으면 창구 앞
+  // 플레이어 주문: 직원이 자리로 와서 받고(take), 조리(cook) 뒤 가져온다(bring). 직원이 없는 가게면 false (부른 쪽이 잠시 뒤 처리)
+  let porder = null;
+  function orderFor(x, z, cb) {
+    if (!server) return false;
+    let best = seats[0], bd = 1e9; for (const s of seats) { const d = hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
+    const tb = tableOf(best), cx = tb.reduce((a, s) => a + s.x, 0) / tb.length, cz = tb.reduce((a, s) => a + s.z, 0) / tb.length;
+    if (porder) { const prev = porder.cb; porder.cb = () => { prev(); cb(); }; return true; } // 더 시키면 같이 가져온다
+    porder = { cx, cz, stage: 'take', cb }; return true;
+  }
+  function goTable(p, cx, cz, after) { const sx = cx + (cx >= 0 ? -1 : 1) * 0.98; go(p, sx, cz, () => { p.yaw = atan2(cx - sx, 0); p.wait = 2.5 + random() * 1.5; p.after = after; }); }
+  // 홀 직원 일: 플레이어 주문 먼저, 주문을 기다리는 탁자 -> 주문 받기, 준비된 탁자 -> 음식 나르기, 없으면 창구 앞
   function serverJob() {
     const p = server; if (!p || p.mode === 'walk' || p.wait > 0) return;
+    if (porder && porder.stage === 'take') { porder.stage = 'taking'; p.st = 'take'; const o = porder; goTable(p, o.cx, o.cz, () => { o.stage = 'cook'; o.t = 14 + random() * 10; }); return; }
+    if (porder && porder.stage === 'ready') { porder.stage = 'bringing'; p.st = 'bring'; const o = porder; goTable(p, o.cx, o.cz, () => { porder = null; o.cb(); }); return; }
     const wait = P.filter(q => q.st === 'wait' && q.mode === 'sit' && q.seat && !q.grp.taking);
     const ready = P.filter(q => q.st === 'wait' && q.grp.ready && !q.grp.bring);
     const g = ready[0]?.grp || wait[0]?.grp;
@@ -168,6 +197,7 @@ export function shopPeople({ G, N, room, O, name, kind, sk, J, hourNow, T, fmt, 
 
   function update(dt, lx, lz) {
     clock += dt;
+    if (porder?.stage === 'cook' && (porder.t -= dt) <= 0) porder.stage = 'ready';
     if ((tgtT -= dt) <= 0) { tgtT = 20; reTarget(); }
     if ((arrT -= dt) <= 0) { arrT = 5 + random() * 9; if (seated() < target) seatParty(false); }
     const groupsSeen = new Set();
@@ -200,6 +230,7 @@ export function shopPeople({ G, N, room, O, name, kind, sk, J, hourNow, T, fmt, 
     serverJob();
     for (let i = P.length - 1; i >= 0; i--) if (P[i].gone) { const p = P[i]; P.splice(i, 1); out.splice(out.indexOf(p.q), 1); if (p.c) used.delete(p.c.uuid); }
     if (foodDirty) drawFood();
+    drawSpoons();
   }
 
   // E 후보: 가까운 사람에게 말 걸기 (시민 대화 창, 직원도 실제 시민)
@@ -227,9 +258,10 @@ export function shopPeople({ G, N, room, O, name, kind, sk, J, hourNow, T, fmt, 
 
   N.guests = out; N.guestOnly = true;
   return {
-    update, near, label,
+    update, near, label, orderFor,
+    thank() { const c = P.find(p => p.role === 'staff' && p.c); if (c) { c.talkT = 3; } }, // 계산대 직원이 플레이어 쪽을 본다
     taken: (x, z) => seats.some(s => s.who && hypot(s.x - x, s.z - z) < 0.2) || P.some(p => p.mode !== 'sit' && hypot(p.x - x, p.z - z) < 0.35),
     info: () => ({ o: [O.x, O.y, O.z], n: P.length, seated: seated(), target, seats: seats.length, staff: P.filter(p => p.role !== 'cust').map(p => p.c?.displayName), list: P.map(p => [p.c?.displayName, p.c?.age, p.role, p.st, p.mode, +p.x.toFixed(2), +p.z.toFixed(2)]) }),
-    dispose() { if (N.guests === out) N.guests = []; N.guestOnly = false; tag.remove(); if (fm) { room.group.remove(fm); fm.geometry.dispose(); } /* 재질은 다음 가게에서 다시 쓴다 (셰이더 다시 컴파일 안 함) */ },
+    dispose() { if (N.guests === out) N.guests = []; N.guestOnly = false; tag.remove(); if (fm) { room.group.remove(fm); fm.geometry.dispose(); } if (sm) { room.group.remove(sm); sm.geometry.dispose(); } /* 재질은 다음 가게에서 다시 쓴다 (셰이더 다시 컴파일 안 함) */ },
   };
 }

@@ -373,6 +373,21 @@ function props(G, g) {
   }
 }
 
+// 칸 지도를 그릴 때 실려 있던 청크 표시: 먼 청크는 길을 찾은 뒤에야 건물, 도로가 실린다. 새로 실린 청크가 있으면 지도를 다시 그린다
+//   (없던 건물을 모르고 곧게 걸어 벽에 붙던 것: 디지털미디어시티역까지 1km 길)
+function sigOf(G, x0, z0, x1, z1) {
+  const col = G.streamer?.collider; let s = '';
+  for (let tx = floor(x0 / CS); tx <= floor(x1 / CS); tx++) for (let tz = floor(z0 / CS); tz <= floor(z1 / CS); tz++) s += (col?.byChunk?.get(`${tx},${tz}`) ? 1 : 0) + (col?._p?.get(tkey(tx, tz)) ? 2 : 0);
+  return s;
+}
+/** 지도를 그린 뒤 새로 실린 청크가 있나 (내려간 청크는 그대로 둔다) */
+export function stale(G, g) {
+  if (!g?.sig) return false;
+  const n = sigOf(G, ...g.sb);
+  for (let i = 0; i < n.length; i++) if ((+n[i] & ~+g.sig[i]) !== 0) return true;
+  return false;
+}
+
 /** 길 찾기. o.grid가 이 구간을 덮으면 다시 쓰고(막힘 표시가 남아 있다), 아니면 캐시에서 붙이거나 새로 그린다. */
 export async function plan(G, sx, sz, tx, tz, o = {}) {
   PLANNING++;
@@ -381,10 +396,10 @@ export async function plan(G, sx, sz, tx, tz, o = {}) {
 async function plan0(G, sx, sz, tx, tz, o) {
   const d = hypot(tx - sx, tz - sz), M = 30 + min(90, d * .25);
   let g = o.grid;
-  const covers = g && min(sx, tx) - 8 >= g.x0 && min(sz, tz) - 8 >= g.z0 && max(sx, tx) + 8 <= g.x0 + (g.nx - 1) * g.C && max(sz, tz) + 8 <= g.z0 + (g.nz - 1) * g.C;
+  const covers = g && !stale(G, g) && min(sx, tx) - 8 >= g.x0 && min(sz, tz) - 8 >= g.z0 && max(sx, tx) + 8 <= g.x0 + (g.nx - 1) * g.C && max(sz, tz) + 8 <= g.z0 + (g.nz - 1) * g.C;
   const T0 = NOW(), ST = o.stats;
   if (!covers) {
-    const x0 = min(sx, tx) - M, z0 = min(sz, tz) - M, x1 = max(sx, tx) + M, z1 = max(sz, tz) + M;
+    const x0 = min(sx, tx) - M, z0 = min(sz, tz) - M, x1 = max(sx, tx) + M, z1 = max(sz, tz) + M, sig = sigOf(G, x0, z0, x1, z1); // 그리기 전에 (그리는 동안 실린 청크는 다음에 다시)
     g = o.cache === false ? null : assemble(G, x0, z0, x1, z1);
     if (!g) {
       // 캐시가 없으면 이번 구간만 바로 그린다(높이는 A*가 볼 때 잰다). 1m 칸을 70만 칸까지(대각 700m 길) 지키고, 그 위로만 칸을 키운다
@@ -392,6 +407,7 @@ async function plan0(G, sx, sz, tx, tz, o) {
       g = await buildGrid(G, x0, z0, x1, z1, C, o.budget ?? 4, true);
       if (o.cache !== false) warm(G, x0, z0, x1, z1);
     }
+    g.sig = sig; g.sb = [x0, z0, x1, z1];
   }
   if (!covers && g.G) props(G, g);
   for (const [x, z, r] of g.dyn) { const c = cellOf(g, x, z); if (c < 0) continue; const ci = c % g.nx, cj = (c - ci) / g.nx, k = ceil(r / g.C); for (let j = cj - k; j <= cj + k; j++) for (let i = ci - k; i <= ci + k; i++) if (i >= 0 && j >= 0 && i < g.nx && j < g.nz && (i - ci) ** 2 + (j - cj) ** 2 <= k * k) g.blk[j * g.nx + i] = 1; }
@@ -449,7 +465,7 @@ export function walker(G, wo = {}) {
       if (st.mode !== 'walk') return end('stopped');
       const p = st.pos, dGoal = hypot(j.x - p.x, j.z - p.z);
       if (dGoal <= j.r) return end('arrived');
-      if ((j.wm = (j.wm || 0) - dt) <= 0) { j.wm = 3; warm(G, p.x - 120, p.z - 120, p.x + 120, p.z + 120); } // 다음 길 찾기가 캐시로 바로 되게
+      if ((j.wm = (j.wm || 0) - dt) <= 0) { j.wm = 3; warm(G, p.x - 120, p.z - 120, p.x + 120, p.z + 120); if (!j.busy && j.grid && stale(G, j.grid)) { j.grid = null; void replan(j); } } // 다음 길 찾기가 캐시로 바로 되게, 새로 실린 건물이 있으면 다시 찾기
       if (j.busy || !j.pts) { press(false); return; }
       // 갈 수 있는 끝(목적지가 건물 안이면 그 앞 칸)에 닿으면 도착으로 친다
       if (j.end && hypot(j.end[0] - p.x, j.end[1] - p.z) < 1.4 && j.i >= j.pts.length - 1) return end(j.part ? 'failed' : 'arrived');
@@ -483,7 +499,7 @@ export function walker(G, wo = {}) {
           if (++j.stuck > 4) return end('failed');
           j.grid?.dyn.push([p.x - Math.sin(st.camYaw) * 1.2, p.z - Math.cos(st.camYaw) * 1.2, .9]);
           void replan(j);
-        } else if (mv > 2) j.stuck = max(0, j.stuck - 1);
+        } else if (mv > 1.2) j.stuck = max(0, j.stuck - 1); /* 1.2초에 1.2 m: 걷기 1.4 m/s면 잘 가고 있다 */
       }
     },
   };

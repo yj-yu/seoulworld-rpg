@@ -10,9 +10,13 @@
  *   Row: [x, y, z, yaw = −t, sx = 2(L + 3)/84, 1, sz = 2(|g| + 3)/48]. The model is 84 × 48 m with its long axis on local +X;
  *   makeRotationY(−t) turns local +X to (cos t, sin t).
  *   estimated: procedural. Line layout and colours are generic, not surveyed per school.
+ *   Surface: plates whose rectangle reads mostly artificial turf in the Sentinel-2 ground classes (public/korea/sg_*.bin,
+ *   scripts/build-korea-school-grounds.py; turf >= 35% of 10 m points and more than dirt) go to slot school-yard-turf
+ *   (scripts/gen-school-yard-turf-glb.mjs, same plate with a green top). All others stay masato.
  * Usage: node scripts/bake-school-yard.mjs [--check] [--dir <chunks folder>]
  */
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { bakeSlot, heightAt } from './bake-props.mjs';
 
@@ -50,6 +54,23 @@ for (const k of Object.keys(man.playgrounds || {}).sort()) for (const [x, z, t, 
 let worst = 0;
 for (const [x, , z] of rows) worst = Math.max(worst, rows.filter(r => (r[0] - x) ** 2 + (r[2] - z) ** 2 < 16e4).length);
 if (worst > 200) { console.error(`[bake-school-yard] ${worst} plates within 400 m > slot cap 200`); process.exit(1); }
-const r = bakeSlot('school-yard', rows, { dir: DIR });
-console.log(`[bake-school-yard] plates ${rows.length} (skipped ${skipped}: ground range > ${MAX_RANGE} m), max within 400 m ${worst} (cap 200), estimated`);
-if (r.changed === false) process.exitCode = 0;
+// satellite surface: share of 10 m points inside the plate rectangle that read turf (2) or dirt (1)
+const sgC = new Map(), sg = (gx, gz) => {
+  const k = gx + '_' + gz;
+  if (!sgC.has(k)) { const f = path.join(ROOT, `public/korea/sg_${k}.bin`); sgC.set(k, fs.existsSync(f) ? zlib.inflateRawSync(fs.readFileSync(f)) : null); }
+  return sgC.get(k);
+};
+const isTurf = ([x, , z, yaw, sx, , sz]) => {
+  const hx = sx * REF_X / 2, hz = sz * REF_Z / 2, c = Math.cos(yaw), s = Math.sin(yaw), n = [0, 0, 0];
+  for (let u = -hx + 5; u <= hx - 5; u += 10) for (let v = -hz + 5; v <= hz - 5; v += 10) {
+    const wx = Math.round((x + u * c + v * s) / 10) * 10, wz = Math.round((z - u * s + v * c) / 10) * 10, gx = Math.floor(wx / 16000), gz = Math.floor(wz / 16000), t = sg(gx, gz);
+    if (!t) continue;
+    const k = t[8 + ((wz - gz * 16000) / 10) * 1600 + (wx - gx * 16000) / 10]; n[0]++; if (k === 1) n[1]++; else if (k === 2) n[2]++;
+  }
+  return n[0] >= 6 && n[2] >= n[0] * .35 && n[2] > n[1];
+};
+const turf = rows.filter(isTurf), dirt = rows.filter(r => !isTurf(r));
+const rt = bakeSlot('school-yard-turf', turf, { dir: DIR });
+const r = bakeSlot('school-yard', dirt, { dir: DIR });
+console.log(`[bake-school-yard] plates ${rows.length} (${turf.length} artificial turf from Sentinel-2, skipped ${skipped}: ground range > ${MAX_RANGE} m), max within 400 m ${worst} (cap 200), estimated`);
+if (r.changed === false && rt.changed === false) process.exitCode = 0;

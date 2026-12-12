@@ -153,7 +153,7 @@ export async function create({ g, ui, toast, find, active }) {
     me.ph = 'do';
     if (sh) {
       const [item, price, fx] = sh.item; me.t = 18 + random() * 10;
-      pay(price); WL?.seen(sh.key, c.h);
+      pay(price); WL?.seen(sh.key, c.h, sh.k);
       me.say = fill(L(W2.at.shop), { i: /^[가-힣A-Za-z0-9]/.test(item) ? sh.icon : '', s: sh.name, m: item, w: price.toLocaleString() }).trim(); say(me.say);
       me.fin = () => { fire(fx, { icon: sh.icon, k: sh.k }); if (D0.fin || me.q.plan) c.fin?.(); };
       return;

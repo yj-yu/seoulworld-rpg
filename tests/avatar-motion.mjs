@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createMotion, PB, bindAnkles, switchClip } from '../public/avatar/avatar-motion.js';
+import { createMotion, PB, bindAnkles, switchClip, CLIP_V, clipRateOf } from '../public/avatar/avatar-motion.js';
 
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const load = async f => { const b = fs.readFileSync(new URL('../public/avatar-assets/' + f, import.meta.url)); return new Promise((r, j) => new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', r, j)); };
@@ -76,14 +76,14 @@ for (const body of ['m', 'f']) {
   for (let i = 0; i < 60 * 70; i++) { frame(1 / 60, 0); const k = mot.mo.fid?.k || null; if (k && k !== last) seen.push(k); last = k; }
   assert.ok(new Set(seen).size >= 4, `${body}: idle shows varied fidgets ${seen}`);
   for (let i = 1; i < seen.length; i++) assert.notEqual(seen[i], seen[i - 1], 'no immediate repeat');
-  for (let i = 0; i < 30; i++) frame(1 / 60, 3);
+  for (let i = 0; i < 30; i++) frame(1 / 60, 1.4);
   assert.equal(mot.mo.fid, null, 'walking cancels a fidget');
   const before = ac.walk.time / ac.walk.getClip().duration;
   frame(0, 6);
   assert.ok(Math.abs(ac.run.time / ac.run.getClip().duration - (before + .4) % 1) < 1e-6);
   const foot = new THREE.Vector3(), ankle = new THREE.Vector3();
   for (const hz of [30, 60, 120]) for (let i = 0; i < hz * 4; i++) {
-    frame(1 / hz, i < hz ? 6 : i < hz * 2 ? 5.6 : i < hz * 3 ? 4 : 0);
+    frame(1 / hz, i < hz ? 6 : i < hz * 2 ? 2.7 : i < hz * 3 ? 1.4 : 0);
     if (i === hz + 1) assert.equal(ins.cl, 'run', 'no clip chatter near threshold');
     if (i === hz * 2 + 1) assert.equal(ins.cl, 'walk');
     for (let k = 0; k < 2; k++) {
@@ -94,3 +94,23 @@ for (const body of ['m', 'f']) {
   }
   console.log(`avatar-motion ${body}: ok (${new Set(seen).size} kinds of fidget in 70 s: ${[...new Set(seen)].join(", ")})`);
 }
+
+// 6) 발 미끄러짐 크리틱: 클립의 제 속도를 다시 재서 CLIP_V와 맞는지, 플레이어 걷기 1.4, 달리기 5 m/s에서 재생 속도를 곱한 발 속도가 실제 속도와 5% 안인지
+for (const body of ['m', 'f']) {
+  const g = await load(`anims-${body}.glb`), model = g.scene; model.updateMatrixWorld(true);
+  const hv = new THREE.Vector3(); model.getObjectByName('Head').getWorldPosition(hv); const sc = (body === 'f' ? 1.61 : 1.74) * .87 / hv.y;
+  ['Walk', 'Run'].forEach((name, run) => {
+    const cl = g.animations.find(a => a.name === name), mx = new THREE.AnimationMixer(model); mx.clipAction(cl).play();
+    const N = 240, dt = cl.duration / N, S = [];
+    for (const fn of ['FootL', 'FootR']) {
+      const f = model.getObjectByName(fn), P = [];
+      for (let i = 0; i <= N; i++) { mx.setTime(i * dt); model.updateMatrixWorld(true); const v = new THREE.Vector3(); f.getWorldPosition(v); P.push(v.multiplyScalar(sc)); }
+      const lo = Math.min(...P.map(p => p.y)); for (let i = 0; i < N; i++) if (P[i].y < lo + .015 && P[i + 1].y < lo + .015) S.push(-(P[i + 1].z - P[i].z) / dt);
+    }
+    S.sort((a, b) => a - b); const v = S[S.length >> 1];
+    assert.ok(Math.abs(v / CLIP_V[body][run] - 1) < .05, `${body} ${name} natural speed ${v.toFixed(2)} vs CLIP_V ${CLIP_V[body][run]}`);
+    const spd = run ? 5 : 1.4, foot = v * clipRateOf(body, spd, run);
+    assert.ok(Math.abs(foot / spd - 1) < .05, `${body} ${name}: feet ${foot.toFixed(2)} m/s at body ${spd} m/s (sliding)`);
+  });
+}
+console.log('avatar-motion foot slip: walk 1.4 and run 5 m/s within 5%');

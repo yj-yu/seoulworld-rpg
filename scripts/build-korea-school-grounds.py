@@ -4,7 +4,7 @@ parking lots, plazas, and the green of built-up areas.
 
 Map data only says "school", "pitch" or "parking", so those grounds were drawn as lawn or plain concrete. Each 10 m
 point inside such polygons, and every point of WorldCover built-up cells, gets a class read from a cloud-free
-Sentinel-2 L2A scene (10 m bands B02, B03, B04, B08, SCL cloud mask), growing season only (dormant grass reads as dirt):
+Sentinel-2 L2A scene (10 m bands B02, B03, B04, B08, SCL cloud mask), leaf-on May to September first (dormant grass reads as dirt):
   sat 1 dirt   (bright, reddish, little chlorophyll: B04 >= 0.19, B04 >= 1.25 B02, NDVI < 0.25, or very bright and not green)
   sat 2 turf   (green but low NDVI: artificial turf, green painted courts)
   sat 3 plants (NDVI >= 0.4: lawns, trees, flower beds)
@@ -14,6 +14,8 @@ Stored classes (u8 per point), drawn by src/korea-stream.js SG_COV:
   1 masato dirt, 2 turf, 3 plants (school grounds), 4 paved yard, 5 red tartan track (OSM surface tag on a thin ring),
   6 asphalt parking, 7 stone plaza, 8 lawn in built-up areas, 9 bare soil parking, 10 tree group in built-up areas
   (NDVI >= 0.65 and dark green B03 < 0.075; drawn as shaded lawn with broadleaf trees). 8 and 10 stay 3 m off roads at runtime.
+  20 to 35 asphalt parking with painted stalls, 16 stall directions (long side of the lot's minimum rotated rectangle,
+  modulo 90 degrees, 5.6 degree steps) for lots of 250 m2 or more; the terrain shader reads the direction from the vertex colour.
 Isolated dirt or turf points (fewer than 3 of the same class in their 3x3 neighbourhood) fall back to paved.
 Points under clouds in every candidate scene use the OSM surface tag, else a class default (a model guess).
 Tracks are too narrow for 10 m pixels, so tartan comes from the surface tag only.
@@ -25,7 +27,7 @@ Tile list goes to korea-atlas.json as sgTiles [gx, gz, ...].
 Sources: polygons from Overture Maps base/land_use and base/infrastructure (OpenStreetMap contributors, ODbL), built-up
 cells from the ESA WorldCover tiles in public/korea/lc_*.bin (CC BY 4.0); imagery: contains modified Copernicus Sentinel
 data 2024 to 2025 (free and open licence), read as COGs from the public AWS bucket sentinel-cogs, no key.
-Usage: python3 scripts/build-korea-school-grounds.py [--only 36.61,127.50,3000] [--workers 4] [--no-urban]
+Usage: python3 scripts/build-korea-school-grounds.py [--only 36.61,127.50,3000] [--workers 4] [--no-urban] [--parking-lines-only]
 """
 import json, os, sys, zlib, struct, time, math, re, urllib.request
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
@@ -36,7 +38,9 @@ CACHE = '/tmp/koop-sg'
 REL = '2026-11-18.0'
 N, CELL, MACRO = 1600, 10, 16000
 S3 = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com'
-MONTHS = [(2025, 4), (2025, 5), (2025, 9), (2025, 10), (2024, 5), (2024, 9), (2024, 10)]
+# leaf-on months first: April and October scenes left bare trees and dormant lawns reading as paved or dirt
+MONTHS = [(2025, 5), (2025, 6), (2025, 7), (2025, 8), (2025, 9), (2024, 5), (2024, 6), (2024, 7), (2024, 8), (2024, 9), (2025, 4), (2025, 10)]
+SEASON = {4: 6, 10: 4, 5: 1}  # sort penalty (in cloud %) for shoulder months
 args = sys.argv[1:]
 ONLY = [float(v) for v in args[args.index('--only') + 1].split(',')] if '--only' in args else None
 WORKERS = int(args[args.index('--workers') + 1]) if '--workers' in args else 4
@@ -45,6 +49,16 @@ os.makedirs(CACHE, exist_ok=True)
 for k, v in {'GDAL_DISABLE_READDIR_ON_OPEN': 'EMPTY_DIR', 'CPL_VSIL_CURL_ALLOWED_EXTENSIONS': '.tif', 'GDAL_CACHEMAX': '3000',
              'GDAL_HTTP_MAX_RETRY': '5', 'GDAL_HTTP_RETRY_DELAY': '2', 'VSI_CACHE': 'TRUE'}.items():
     os.environ.setdefault(k, v)
+
+
+def _get(url, tries=6):
+    for k in range(tries):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read()
+        except Exception:
+            if k == tries - 1:
+                raise
+            time.sleep(2 * 2 ** k)
 
 
 def fetch_polygons():
@@ -84,26 +98,26 @@ def surface_guess(sf, school):
 
 
 def list_scenes(tile):
-    fp = os.path.join(CACHE, f'scenes-{tile}.json')
+    fp = os.path.join(CACHE, f'scenes2-{tile}.json')
     if os.path.exists(fp):
         return json.load(open(fp))
     z, b, sq = tile[:2], tile[2], tile[3:]
     names = []
     for y, m in MONTHS:
-        x = urllib.request.urlopen(f'{S3}/?list-type=2&prefix=sentinel-s2-l2a-cogs/{z}/{b}/{sq}/{y}/{m}/&delimiter=/', timeout=60).read().decode()
+        x = _get(f'{S3}/?list-type=2&prefix=sentinel-s2-l2a-cogs/{z}/{b}/{sq}/{y}/{m}/&delimiter=/').decode()
         names += [(y, m, p.rstrip('/').split('/')[-1]) for p in re.findall(r'<Prefix>([^<]*L2A/)</Prefix>', x)]
 
     def meta(t):
         y, m, s = t
         try:
-            j = json.loads(urllib.request.urlopen(f'{S3}/sentinel-s2-l2a-cogs/{z}/{b}/{sq}/{y}/{m}/{s}/{s}.json', timeout=60).read())
+            j = json.loads(_get(f'{S3}/sentinel-s2-l2a-cogs/{z}/{b}/{sq}/{y}/{m}/{s}/{s}.json'))
             p = j['properties']
             return {'base': f'{S3}/sentinel-s2-l2a-cogs/{z}/{b}/{sq}/{y}/{m}/{s}/', 'cloud': p.get('eo:cloud_cover', 100), 'nodata': p.get('s2:nodata_pixel_percentage', 100), 'id': s}
         except Exception:
             return None
     with ThreadPoolExecutor(16) as ex:
         sc = [s for s in ex.map(meta, names) if s and s['cloud'] < 30]
-    sc.sort(key=lambda s: (s['cloud'] + s['nodata'] * .2))
+    sc.sort(key=lambda s: (s['cloud'] + s['nodata'] * .2 + SEASON.get(int(s['id'].split('_')[2][4:6]), 0)))
     json.dump(sc, open(fp, 'w'))
     return sc
 
@@ -204,12 +218,55 @@ def process_tile(job):
     return out
 
 
+def parking_lines(grids, rows, O):
+    """Asphalt parking points (class 6) of lots >= 250 m2 -> 20 + stall direction bucket (no satellite needed)."""
+    import shapely
+    from shapely.geometry import Polygon
+    n = 0
+    for r in rows:
+        if r['c'] != 'parking': continue
+        xz = lambda pts: [((lo - O['lon']) * O['kx'], -(la - O['lat']) * O['kz']) for lo, la in pts]
+        try:
+            P = Polygon(xz(r['ring']), [xz(h) for h in r['holes']])
+            if not P.is_valid: P = P.buffer(0)
+        except Exception:
+            continue
+        if P.is_empty or P.area < 250 or P.area > 3e5: continue
+        R = P.minimum_rotated_rectangle
+        if R.geom_type != 'Polygon': continue
+        c = list(R.exterior.coords)
+        e = max(((c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]) for i in range(2)), key=lambda v: v[0] ** 2 + v[1] ** 2)
+        k = int(round((math.atan2(e[1], e[0]) % (math.pi / 2)) / (math.pi / 2) * 16)) % 16
+        x0, z0, x1, z1 = P.bounds
+        gx = np.arange(math.ceil(x0 / CELL), math.floor(x1 / CELL) + 1) * CELL; gz = np.arange(math.ceil(z0 / CELL), math.floor(z1 / CELL) + 1) * CELL
+        if not len(gx) or not len(gz): continue
+        X, Z = np.meshgrid(gx, gz); X = X.ravel(); Z = Z.ravel()
+        m = shapely.contains_xy(P, X, Z)
+        gi = np.round(X[m] / CELL).astype(np.int64); gj = np.round(Z[m] / CELL).astype(np.int64)
+        for a, b in zip(gi.tolist(), gj.tolist()):
+            g = grids.get((a // N, b // N))
+            if g is None: continue
+            v = g[b - (b // N) * N, a - (a // N) * N]
+            if v == 6 or 20 <= v < 36: g[b - (b // N) * N, a - (a // N) * N] = 20 + k; n += 1
+    print(f'[sg] parking stall directions on {n} points', file=sys.stderr)
+
+
 def main():
     import mgrs, shapely
     from shapely.geometry import Polygon
     O = json.load(open(os.path.join(ROOT, 'public/chunks/manifest.json')))['origin']
     rows = fetch_polygons()
     M = mgrs.MGRS()
+    if '--parking-lines-only' in args:  # rewrite existing tiles: stall directions only
+        grids = {}
+        for f in os.listdir(os.path.join(ROOT, 'public/korea')):
+            mm = re.match(r'sg_(-?\d+)_(-?\d+)\.bin$', f)
+            if mm: grids[(int(mm[1]), int(mm[2]))] = np.frombuffer(zlib.decompress(open(os.path.join(ROOT, 'public/korea', f), 'rb').read(), -15)[8:], np.uint8).reshape(N, N).copy()
+        parking_lines(grids, rows, O)
+        for (gx, gz), g in grids.items():
+            co = zlib.compressobj(9, zlib.DEFLATED, -15)
+            open(os.path.join(ROOT, f'public/korea/sg_{gx}_{gz}.bin'), 'wb').write(co.compress(struct.pack('<IHH', 0x47534b53, N, CELL) + g.tobytes()) + co.flush())
+        return
     schools, jobs = [], {}
     # later kinds win: built-up green first, then school ground, lots and plazas inside it, playgrounds, tracks, pitches
     prio = {'urban': -1, 'school': 0, 'kindergarten': 0, 'parking': 1, 'plaza': 1, 'playground': 2, 'track': 3, 'pitch': 4}
@@ -279,6 +336,7 @@ def main():
             s = (mx == key[0]) & (mz == key[1])
             g = grids.setdefault(key, np.zeros((N, N), np.uint8))
             g[gj[s] - key[1] * N, gi[s] - key[0] * N] = c[s]
+    parking_lines(grids, rows, O)
     for g in grids.values():  # a lone built-up green point (edge of a group outside the built-up mask) is dropped
         m = (g == 8) | (g == 10); k = sum(np.roll(np.roll(m, a, 0), b, 1).astype(np.int8) for a in (-1, 0, 1) for b in (-1, 0, 1))
         g[m & (k < 3)] = 0
@@ -299,6 +357,11 @@ def main():
         co = zlib.compressobj(9, zlib.DEFLATED, -15)
         b = co.compress(struct.pack('<IHH', 0x47534b53, N, CELL) + g.tobytes()) + co.flush()
         open(fp, 'wb').write(b); size += len(b); lst += [gx, gz]
+    if not ONLY:  # full run: drop tiles that no longer hold any point
+        for i in range(0, len(old), 2):
+            if (old[i], old[i + 1]) not in keys:
+                fp = os.path.join(out_dir, f'sg_{old[i]}_{old[i + 1]}.bin')
+                if os.path.exists(fp): os.remove(fp)
     atlas['sgTiles'] = lst
     s = json.dumps(atlas, ensure_ascii=False, separators=(',', ':'))
     open(atlas_p, 'w').write(s)

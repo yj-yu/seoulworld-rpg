@@ -165,6 +165,10 @@ const restoreRb = a => { const r = a._rb; if (!r) return; Object.assign(a, { x: 
 export const HOME_SHARE = [0.3, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.85, 0.85, 0.85, 0.8, 0.65, 0.45];
 export const HOME_SNAP = 60, HOME_SNAP_N = 4, HOME_MIN = 80, HOME_MAX = 260, HOME_CLASS = 4, HOME_T = 540;
 export const HOME_MS = 1;
+// [BLDG-B] each flow sends at most this share of the crowd home at once (at least 2): the walk home borrows crowd citizens for minutes,
+// and at a big station (Seomyeon, 31 exits) it took half the crowd off the walk graph at 18:00, so few were left to walk the streets and
+// cross at the junctions (bldg-b-48)
+export const HOME_CAP = 0.15;
 export const HOME_OFF = 1.6, HOME_LANE = 0.25, HOME_DENSE = 8, HOME_ADAPT = 6, HOME_ROOF = 3, HOME_PAD = 12, HOME_STEP = 2, HOME_EXP = 3000, HOME_GOALS = 4;
 export const homeShare = h => (h === h && h != null ? HOME_SHARE[Math.floor((((h % 24) + 24) % 24))] : 0);
 const skey = (e, dir, s) => e.id * 4 + (dir > 0 ? 0 : 2) + (s > 0 ? 0 : 1);
@@ -361,8 +365,12 @@ function homeward(stats) {
     get Q() { return Q; },
     // a citizen just out of the stairs or the bus door, walking its short way (on the list walkers): its way home from (x, z) is
     // searched; true when queued
+    // cap: walking home or searching at once (set by the flow each frame: HOME_CAP of the crowd)
+    cap: Infinity,
     want(a, ctx, hk, x, z) {
       if (!ctx.graph || !ctx.ok || !(hk % 1000 < homeShare(ctx.h) * 1000)) return false;
+      // homeCap: not sent home, the cap reached
+      if (L.length + Q.length >= this.cap) { stats.homeCap = (stats.homeCap || 0) + 1; return false; }
       // homeTry: walks home tried; homeNo: no way found; homeLate: the short walk ended first
       stats.homeTry = (stats.homeTry || 0) + 1;
       Q.push({ a, it: homeSearch(ctx.graph(), x, z, hk >>> 10, ctx.ok, ctx.lit), hk });
@@ -409,6 +417,7 @@ export function createBusRiders() {
   const save = saveRb, restore = restoreRb;
   function frame(dt, now, agents, crowd, ctx0) {
     const ctx = withEnv(ctx0, api.env), live = new Set(crowd || []);
+    hw.cap = Math.max(2, Math.round((crowd?.length || 0) * HOME_CAP));
     // a borrowed citizen the npc manager dropped gets its own state back now (it is not drawn; if it comes back it is as it was)
     for (const L of [pool, walkers, hw.L]) for (let i = L.length - 1; i >= 0; i--) if (!live.has(L[i].a)) { restore(L[i].a); L.splice(i, 1); }
     for (const ag of agents) {
@@ -488,6 +497,7 @@ export function createMetroFlow(opt = {}) {
   const stats = { up: 0, down: 0, entrances: 0 }, hw = homeward(stats);
   function frame(dt, now, mx, crowd, ctx0) {
     const ctx = withEnv(ctx0, api.env), live = new Set(crowd || []);
+    hw.cap = Math.max(2, Math.round((crowd?.length || 0) * HOME_CAP));
     for (const L of [pool, walkers, downs, hw.L]) for (let i = L.length - 1; i >= 0; i--) if (!live.has(L[i].a)) { restoreRb(L[i].a); L.splice(i, 1); }
     const r0 = metroRate(ctx.h, ctx.wkEnd) / 60, rU = metroUpRate(ctx.h, ctx.wkEnd) / 60;
     const near = (mx || []).map(m => [Math.hypot(m.mx - ctx.px, m.mz - ctx.pz), m]).filter(q => q[0] <= METRO_NEAR).sort((a, b) => a[0] - b[0]).slice(0, METRO_MAX);

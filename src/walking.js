@@ -74,7 +74,8 @@ export function createWalking(
       }
     }
     if (st.seat?.(dt)) return; // 벤치 등에 앉음(public/interact), 움직이면 일어남
-    const [fwd, side, run] = axes(keys), sp = st.bike ? (run ? 10.5 : 6.5) : (run ? 9 : 4.2) * (st.walkMul || 1), mv = fwd || side;
+    // 사람 속도: 걷기 1.4 m/s(성인 평균 1.34~1.43, Bohannon and Andrews 2011), 달리기 5 m/s(시속 18 km). 예전 4.2와 9는 실제의 3배, 2배였다
+    const [fwd, side, run] = axes(keys), sp = st.bike ? (run ? 10.5 : 6.5) : (run ? 5 : 1.4) * (st.walkMul || 1), mv = fwd || side;
     if (st.swim?.(dt, fwd, side, run)) return; // 물에서는 헤엄(public/swim)
     velVec.set(0, 0, 0);
     if (mv) {

@@ -21,10 +21,10 @@ import { decodeTerrainTile, encodeTerrainTile, terrainTileCoords } from '../src/
 
 const ROOT = path.resolve(import.meta.dirname, '..'), PUB = path.join(ROOT, 'public'), CHECK = process.argv.includes('--check');
 const man = JSON.parse(fs.readFileSync(path.join(PUB, 'chunks/manifest.json'), 'utf8'));
-const FILES = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/rooftop-props-meta.json'), 'utf8')).files, SLOT = FILES.indexOf('school-yard');
+const FILES = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/rooftop-props-meta.json'), 'utf8')).files, SLOT = FILES.indexOf('school-yard'), SLOT_T = FILES.indexOf('school-yard-turf');
 // Plate rectangles straight from chunks/bake.json (A50; formerly manifest.bake) (centre x, z; yaw = −t; half-sizes 42,sx, 24,sz), including cell-based rows.
 //   The rest of the script treats [x, z, t, L, g] with half-length L + 3 and half-width |g| + 3, so L = 42,sx − 3 and |g| = 24,sz − 3.
-const BAKE = path.join(PUB, 'chunks/bake.json'), rows = (fs.existsSync(BAKE) ? JSON.parse(fs.readFileSync(BAKE, 'utf8')) : []).filter(r => r[0] === SLOT).sort((a, b) => a[1] - b[1] || a[3] - b[3]).map(([, x, , z, yaw, sx = 1, , sz = 1]) => [x, z, -yaw, 42 * sx - 3, 24 * sz - 3]);
+const BAKE = path.join(PUB, 'chunks/bake.json'), rows = (fs.existsSync(BAKE) ? JSON.parse(fs.readFileSync(BAKE, 'utf8')) : []).filter(r => r[0] === SLOT || r[0] === SLOT_T).sort((a, b) => a[1] - b[1] || a[3] - b[3]).map(([, x, , z, yaw, sx = 1, , sz = 1]) => [x, z, -yaw, 42 * sx - 3, 24 * sz - 3]);
 
 const buf = p => { const b = fs.readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 const TL = new Map(), tfile = (tx, tz) => path.join(PUB, man.terrain.template.replace('{tx}', tx).replace('{tz}', tz));

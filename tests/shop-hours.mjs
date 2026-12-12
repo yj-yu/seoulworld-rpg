@@ -43,3 +43,24 @@ console.log('ok: 은행, 의원, 약국의 요일별 영업, 가게 카드와 �
   assert.match(fs.readFileSync('public/npc/will.js', 'utf8'), /isOpenAt\(k, h, ci, Date\.now\(\), name \+ '@'/);
   console.log('[PASS] duty pharmacies on Sundays and holidays');
 }
+// 의원 점심시간: 평일 13~14시 진료 쉼 (토요일 오전 진료, 다른 업종은 그대로), 가게 카드 문구
+{
+  const { LUNCH } = await import('../public/lib/shop-hours.js');
+  const wed = Date.parse('2027-03-03T03:00:00Z'), sat = Date.parse('2027-03-06T03:00:00Z');
+  assert.deepEqual(LUNCH.hosp, [13, 14]);
+  assert.ok(isOpenAt('hosp', 11, J, wed) && !isOpenAt('hosp', 13.5, J, wed) && isOpenAt('hosp', 14.2, J, wed));
+  assert.ok(isOpenAt('pharm', 13.5, J, wed) && isOpenAt('hosp', 12.5, J, sat));
+  assert.ok(J.t.closedLunch.includes('{a}'));
+  assert.match(fs.readFileSync('public/interact/city-interact.js', 'utf8'), /fmt\(LUNCH\[k\] \? T\.closedLunch : T\.closedBreak, \{ a: lb\[0\], b: lb\[1\] \}\)/);
+  console.log('[PASS] clinic lunch break');
+}
+// 식당 브레이크 타임: 밥집, 고깃집, 면집 약 30%가 15~17시 쉼 (가게 열쇠로), 카페와 열쇠 없는 가게는 그대로
+{
+  const { BREAK } = await import('../public/lib/shop-hours.js');
+  const wed = Date.parse('2027-03-03T03:00:00Z'), ids = Array.from({ length: 2000 }, (_, i) => '식당' + i + '@' + i * 5 + ',9');
+  const shut = ids.filter(id => !isOpenAt('food', 16, J, wed, id)).length;
+  assert.ok(Math.abs(shut / ids.length - BREAK.share) < 0.03, `break share ${shut}`);
+  assert.ok(ids.every(id => isOpenAt('food', 18, J, wed, id)) && ids.every(id => isOpenAt('cafe', 16, J, wed, id)) && isOpenAt('food', 16, J, wed));
+  assert.ok(J.t.closedBreak.includes('{b}'));
+  console.log('[PASS] restaurant break time');
+}

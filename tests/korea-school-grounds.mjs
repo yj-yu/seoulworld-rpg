@@ -40,6 +40,17 @@ assert.match(src, /const SG_COV = \[0, 4, 2, 5, 0, 13, 14, 6, 2, 12, 15\]/);
 const cf = fs.readFileSync('src/chunk-format.js', 'utf8');
 assert.match(cf, /\/\/ 13 육상 트랙/); assert.match(cf, /\/\/ 14 노천 주차장/);
 assert.match(src, /korea\/sg_\$\{mk\}\.bin/);
-assert.match(src, /if \(v !== 8 && v !== 10\) cover\[q\] = SG_COV\[v\]; else if \(!cover\[q\]\) \{ cover\[q\] = SG_COV\[v\]; sgG\[q\] = 1; \}/);
+assert.match(src, /if \(!mvts\.length\) sgApply\(\)/);
+assert.match(src, /if \(v >= 20\) cover\[q\] = v - 4; else if \(v !== 8 && v !== 10\) cover\[q\] = SG_COV\[v\]; else if \(!cover\[q\]\) \{ cover\[q\] = SG_COV\[v\]; sgG\[q\] = 1; \}/);
 assert.match(src, /if \(sgG\[q\]\) \{/, 'built-up green kept off roads');
 console.log('korea-school-grounds ok', counts, (bytes / 1e6).toFixed(2) + ' MB');
+
+// 주차 칸 방향 색: 물 판정(b - max(r, g) >= 0.004, 지터 1.08배 포함)에 안 걸리고, 아스팔트 표지(어둡고 b >= r)는 유지
+const { COVER_COL } = await import('../src/chunk-format.js');
+assert.equal(COVER_COL.length, 32);
+for (let c = 14; c < 32; c++) if (c !== 15) {
+  const [r, g, b] = COVER_COL[c].map(v => v * 1.08);
+  assert.ok(b - Math.max(r, g) < 0.004, `cover ${c} not water`); assert.ok(b >= r && Math.max(r, g, b) < 0.152 * 1.08 + 0.01, `cover ${c} asphalt marker`);
+}
+const sh = fs.readFileSync('public/data/streamer-shaders.json', 'utf8');
+assert.ok(sh.includes('pT=clamp((pR-1.001)/.02,0.,1.)') && sh.includes('step(1.0005,pR)'), 'stall direction decode matches COVER_COL');

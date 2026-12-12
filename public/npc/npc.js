@@ -13,7 +13,7 @@ import { weekday } from '../traffic-ext/nightlife.js';
 import { breakNow, lunarPhase } from '../lib/kr-holidays.js';
 import { dialectFor } from './dialect.js';
 import { createRegionalCitizens } from './regional-citizen.js';
-import { archLook, packLin } from '../avatar/look.js';
+import { archLook, packLin, WIDTH } from '../avatar/look.js';
 
 const { min, max, sin, cos, atan2, abs, round, floor, sqrt } = Math;
 // 병합 NPC 메시: 다른 아키타입 정점은 셰이더 첫머리에서 클립 밖 한 점으로 보내고 반환(면적 0 → 래스터 없음, 본 텍스처 조회 생략)
@@ -22,7 +22,7 @@ const fold = (sh, dec) => { sh.vertexShader = sh.vertexShader.replace('#include 
 // c: 윗옷 색(인스턴스 색), lk: [피부, 머리, 아래옷(안경이면 음수)] 선형 RGB 묶음(셰이더 aLk)
 export function lookFor(n, arch, hs0) {
   const L = archLook(n, arch, hs0);
-  return { L, c: parseInt(L.top.slice(1), 16), lk: [packLin(L.skin), packLin(L.hair), packLin(L.bottom) * (L.glasses ? -1 : 1)] };
+  return { look: L, wf: WIDTH[L.bw + 2] || 1, c: parseInt(L.top.slice(1), 16), lk: [packLin(L.skin), packLin(L.hair), packLin(L.bottom) * (L.glasses ? -1 : 1)] };
 }
 const MAX_VIS = 64, CORE_VIS = 14, CROWD_MAX = 40, CS = 500, D = document;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
@@ -53,7 +53,7 @@ export function createNpcManager(
   let lastLow = false;
   const batches = [], slots = new Map(), guMap = new Map(), guC = [], subPts = [], hubPts = [], chunkNets = new Map(), liveAct = new Map(), liveCr = new Map();
   const social = new SocialEngine(), memMap = new Map(), chatMap = new Map(), pAff = new Map(), hvr = [0, 0];
-  let guests = [], guestOnly = false; const hide = new Set();
+  let guests = [], guestOnly = false; const hide = new Set(); let nearAv = null, nearP = null;
   const o3 = new THREE.Object3D(), tmpCol = new THREE.Color(), accCol = new THREE.Color(), tmpV = new THREE.Vector3();
   o3.rotation.order = 'YXZ';
 
@@ -202,6 +202,12 @@ export function createNpcManager(
     bldgs.forEach((b, i) => { for (let gx = bc(b.x0); gx <= bc(b.x1); gx++) for (let gz = bc(b.z0); gz <= bc(b.z1); gz++) { const q = gx * 65536 + gz, a = BG.get(q); a ? a.push(i) : BG.set(q, [i]); } });
     const near = [];
     const chs = [];
+    // [BLDG-B] regional pavement has gaps at every lane mouth and driveway (no pavement or carriageway there: kind 0), and a chain was
+    // cut at the first point without pavement, so the regional streets broke into short pieces (pieces under 11 m dropped) that
+    // citizens paced without reaching a junction (Seomyeon, gpu-a 1213-o). Outside the Seoul manifest a chain goes on over a gap of up
+    // to GAP_MAX m when the pavement comes back and the line over the gap has no roof or water (sideOk any)
+    const reg = !manifest.chunks?.[k], GAP_MAX = 12;
+    let gap = 0;
     if (slow) yield;
     let nW = 0;
     for (const w of Array.from(streamer.roadWaysAround?.(mid(tx), mid(tz), 10) || [])) {
@@ -259,9 +265,10 @@ export function createNpcManager(
               const tx2 = bx + nx * off, tz2 = bz + nz * off, y2 = pw ? heightAt(tx2, tz2) : swA(tx2, tz2);
               if (pw ? rfA(tx2, tz2) <= -1e8 && coverAt(tx2, tz2) !== 3 : y2 > -1e8 && swA(tx2 + nx * .22, tz2 + nz * .22) > -1e8 && swA(tx2 - nx * .22, tz2 - nz * .22) > -1e8 && rfA(tx2, tz2) <= -1e8 && coverAt(tx2, tz2) !== 3) { vx = tx2; vz = tz2; sy = y2; lw = w2; break; }
             }
-            if (sy <= -1e8) { flush(); continue; }
+            if (sy <= -1e8) { if (reg && raw.length) gap = 1; else flush(); continue; }
             const last = raw.at(-1), ds = last ? d2(vx, vz, last[0], last[1]) : 0;
-            if (last && (ds > 9.5 || (ds > .4 && abs(sy - last[2]) / ds > .145))) flush();
+            if (last && (ds > (gap ? GAP_MAX : 9.5) || (ds > .4 && abs(sy - last[2]) / ds > .145) || (gap && !sideOk(last[0], last[1], vx, vz, ds, 1)))) flush();
+            gap = 0;
             if (!raw.length || ds >= 1.1) {
               if (raw.length) rLen += d2(vx, vz, raw.at(-1)[0], raw.at(-1)[1]);
               raw.push([vx, vz, sy, lw]);
@@ -284,6 +291,15 @@ export function createNpcManager(
   // 18.5 to XL_MAX m apart are linked as a crossing (cr, so the walker waits for the pedestrian light, traffic pedGo) when the line between
   // them runs only over pad and pavement, at least XL_PAD of it pad, with no roof or water on it. Checked once per chain pair (pairX)
   const XL_MAX = 36, XL_PAD = .6, pairX = new WeakMap();
+  // [BLDG-B] two chain ends on the same level. Chain ends are linked only when their heights differ by .75 m or less (not a deck over the
+  // ground). In the regional cities the chain heights follow the real terrain, which falls 1 to 1.5 m across a 12 m road on a slope
+  // (Seomyeon 35.1581,129.0593: 15.42 and 16.93 m), so the browser linked far fewer chains than the tests (heightAt 0 there). Outside
+  // the Seoul manifest (reg) the ends compare their height above their own terrain instead
+  const lvlOk = (ax, az, ay, bx, bz, by, reg) => abs(reg ? ay - heightAt(ax, az) - by + heightAt(bx, bz) : ay - by) <= .75;
+  const regCh = c => !manifest.chunks?.[`${c.tx},${c.tz}`];
+  // [BLDG-B] a regional chain cut off on all sides (no link, no hop: deadHops below), and the spawn weights with such chains at a tenth
+  const isoCh = c => !!c && regCh(c) && !c.n0.length && !c.n1.length && !c.hp0 && !c.hp1;
+  const isoW = (chs, ws) => { const w = ws.map((v, i) => (isoCh(chs[i]) ? v * .1 : v)); return [w, w.reduce((a, b) => a + b, 0)]; };
   const padA = (x, z) => swA(x, z, 2) > -1e8 && !(swA(x, z) > -1e8);
   // a pad within 5 m of chain end e (8 directions at 2.5 and 5 m), kept on the chain
   const padEnd = (c, e) => {
@@ -315,13 +331,81 @@ export function createNpcManager(
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of G.get(gk(ax + a * XL_MAX, az + b * XL_MAX)) || []) if (j > i) cj.push(j);
       for (const j of cj.sort((p, q) => p - q)) {
         const [B, eb, bx, bz, by] = Q[j], d = d2(ax, az, bx, bz);
-        if (A === B || d <= 18.5 || d > XL_MAX || abs(ay - by) > .75) continue;
+        if (A === B || d <= 18.5 || d > XL_MAX || !lvlOk(ax, az, ay, bx, bz, by, 1)) continue;
         let pm = pairX.get(A), ok = pm?.get(B)?.[ea * 2 + eb];
         if (ok === undefined) { if (!pm) pairX.set(A, pm = new Map()); const r = pm.get(B) || [], v = xOk(ax, az, bx, bz, d); r[ea * 2 + eb] = v; pm.set(B, r); ok = v; }
         if (!ok) continue;
         const la = ea ? A.n1 : A.n0, lb = eb ? B.n1 : B.n0;
         if (la.length < 5) la.push([B, eb, true]);
         if (lb.length < 5) lb.push([A, ea, true]);
+      }
+    }
+  }
+  // [BLDG-B] side street mouths. Regional roads carry no crosswalk pads at unsignalled side streets and lane mouths, so the pavement
+  // along a street broke into pieces at every side street (Seomyeon: 19 of the 24 citizens' chains had no link at either end, ends 6
+  // to 12 m apart across a lane mouth); citizens paced their piece and never reached a junction or its crosswalk (gpu-a 1213-o: 0 of
+  // ~20 entered a crosswalk in 7 min). Outside the Seoul manifest, two chain ends 4.8 to SX_MAX m apart at the same height are linked as
+  // a crossing (cr: pedGo makes the walker wait where a pedestrian light covers it) when the line between them runs only over pavement,
+  // crosswalk pad or carriageway, with some carriageway on it and no roof or water. Checked once per chain pair (pairS)
+  const SX_MAX = 14, pairS = new WeakMap();
+  // 1 when walkable with some carriageway; with any (dead-end hops) open ground counts too and the result is 1 + the carriageway
+  // samples (0: not walkable)
+  const sideOk = (ax, az, bx, bz, d, any) => {
+    const n = Math.ceil(d / 1.5); let car = 0;
+    for (let k = 1; k < n; k++) {
+      const qx = ax + (bx - ax) * k / n, qz = az + (bz - az) * k / n;
+      if (rfA(qx, qz) > -1e8 || coverAt(qx, qz) === 3) return 0;
+      if (swA(qx, qz, 2) > -1e8) continue;
+      const kd = coll.kindAt?.(qx, qz);
+      if (kd === 1) car++; else if (!(any && kd === 0)) return 0;
+    }
+    return any ? car + 1 : car > 0 ? 1 : 0;
+  };
+  // [BLDG-B] dead ends. Many regional pavement pieces end against the side of another piece (a T, a corner), not at its end, so even
+  // with the links above an end can have none (Seomyeon: 11 of 24 citizens' chains had no end within 18.5 m of another end). Such a
+  // regional end gets a hop (c.hp0, c.hp1): the nearest vertex of another chain within SX_MAX m that a walkable line reaches (pavement,
+  // pad, carriageway or open ground such as a corner apron or a junction box the collider leaves as ground; no roof or water),
+  // [chain, vertex, crossing: carriageway on the line]. advanceWay takes it instead of turning back
+  function deadHops(all) {
+    const V = new Map(), gk = (x, z) => floor(x / SX_MAX) * 65536 + floor(z / SX_MAX);
+    for (const c of all) for (let i = 0; i < c.p.length; i += 2) { const k = gk(c.p[i], c.p[i + 1]), a = V.get(k); a ? a.push(c, i >> 1) : V.set(k, [c, i >> 1]); }
+    for (const c of all) {
+      if (manifest.chunks?.[`${c.tx},${c.tz}`]) continue;
+      for (const e of [0, 1]) {
+        if ((e ? c.n1 : c.n0).length) continue;
+        const x = e ? c.p.at(-2) : c.p[0], z = e ? c.p.at(-1) : c.p[1], y = e ? c.y1 : c.y0, cand = [];
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const L = V.get(gk(x + a * SX_MAX, z + b * SX_MAX)) || [];
+          for (let q = 0; q < L.length; q += 2) {
+            const B = L[q], vi = L[q + 1], bx = B.p[vi * 2], bz = B.p[vi * 2 + 1], d = d2(x, z, bx, bz);
+            if (B !== c && d <= SX_MAX && lvlOk(x, z, y, B.p[0], B.p[1], B.y0, 1)) cand.push([d, B, vi, bx, bz]);
+          }
+        }
+        cand.sort((p, q) => p[0] - q[0]);
+        let hp = null;
+        for (const [d, B, vi, bx, bz] of cand.slice(0, 6)) { const v = d < .5 ? 1 : sideOk(x, z, bx, bz, d, 1); if (v) { hp = [B, vi, v > 1]; break; } }
+        c[e ? 'hp1' : 'hp0'] = hp;
+      }
+    }
+  }
+  function sideCross(all) {
+    const Q = [], G = new Map(), gk = (x, z) => floor(x / SX_MAX) * 65536 + floor(z / SX_MAX);
+    for (const c of all) if (!manifest.chunks?.[`${c.tx},${c.tz}`]) for (const e of [0, 1]) {
+      const q = [c, e, e ? c.p.at(-2) : c.p[0], e ? c.p.at(-1) : c.p[1], e ? c.y1 : c.y0], k = gk(q[2], q[3]);
+      Q.push(q); const a = G.get(k); a ? a.push(Q.length - 1) : G.set(k, [Q.length - 1]);
+    }
+    for (let i = 0; i < Q.length; i++) {
+      const [A, ea, ax, az, ay] = Q[i], la = ea ? A.n1 : A.n0;
+      if (la.length >= 4) continue;
+      const cj = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of G.get(gk(ax + a * SX_MAX, az + b * SX_MAX)) || []) if (j > i) cj.push(j);
+      for (const j of cj.sort((p, q) => p - q)) {
+        const [B, eb, bx, bz, by] = Q[j], d = d2(ax, az, bx, bz), lb = eb ? B.n1 : B.n0;
+        if (A === B || d <= 4.8 || d > SX_MAX || la.length >= 4 || lb.length >= 4 || la.some(l => l[0] === B && l[1] === eb)) continue;
+        let pm = pairS.get(A), ok = pm?.get(B)?.[ea * 2 + eb];
+        if (ok === undefined) { if (!pm) pairS.set(A, pm = new Map()); const r = pm.get(B) || [], v = lvlOk(ax, az, ay, bx, bz, by, 1) && sideOk(ax, az, bx, bz, d); r[ea * 2 + eb] = v; pm.set(B, r); ok = v; }
+        if (!ok) continue;
+        la.push([B, eb, true]); lb.push([A, ea, true]);
       }
     }
   }
@@ -335,7 +419,7 @@ export function createNpcManager(
     });
     const ls = nets.map(n => `${n.tx},${n.tz}`).join('|');
     if (nets.some(n => n.ls !== ls)) {
-      const all = nets.flatMap(n => n.chs); for (const c of all) c.n0.length = c.n1.length = 0;
+      const all = nets.flatMap(n => n.chs); for (const c of all) { c.n0.length = c.n1.length = 0; c.hp0 = c.hp1 = null; }
       // 끝점 19m 칸 격자로 이을 후보만 본다(모든 쌍 비교는 사슬이 수천 개인 번화가에서 끊김). 순서(j 오름차순)는 그대로.
       const EG = new Map(), ek = (x, z) => floor(x / 19) * 65536 + floor(z / 19);
       all.forEach((c, i) => { for (const e of [0, 1]) { const k = ek(e ? c.p.at(-2) : c.p[0], e ? c.p.at(-1) : c.p[1]), a = EG.get(k); a ? a.push(i) : EG.set(k, [i]); } });
@@ -351,7 +435,7 @@ export function createNpcManager(
           lk = [];
           for (const ea of [0, 1]) for (const eb of [0, 1]) {
             const ax = ea ? pa.at(-2) : pa[0], az = ea ? pa.at(-1) : pa[1], bx = eb ? pb.at(-2) : pb[0], bz = eb ? pb.at(-1) : pb[1];
-            if (abs(ax - bx) > 18.5 || abs(az - bz) > 18.5 || abs((ea ? A.y1 : A.y0) - (eb ? B.y1 : B.y0)) > .75) continue;
+            if (abs(ax - bx) > 18.5 || abs(az - bz) > 18.5 || !lvlOk(ax, az, ea ? A.y1 : A.y0, bx, bz, eb ? B.y1 : B.y0, regCh(A) && regCh(B))) continue;
             const d = d2(ax, az, bx, bz); if (d > 18.5) continue;
             let ok = 1, sw = 0;
             for (const t of [.25, .5, .75]) {
@@ -371,6 +455,8 @@ export function createNpcManager(
         }
       } }
       longCross(all);
+      sideCross(all);
+      deadHops(all);
       for (const n of nets) n.ls = ls;
     }
     return nets;
@@ -385,7 +471,8 @@ export function createNpcManager(
         const [t, , , dSq] = segProj(wx, wz, P[i], P[i + 1], P[i + 2], P[i + 3]), d = sqrt(dSq);
         if (d < bd) { bd = d; bArc = ch.u[i >> 1] + (ch.u[(i >> 1) + 1] - ch.u[i >> 1]) * t; }
       }
-      const sc = bd <= maxR ? ch.v / (1 + bd / 32) : 0;
+      // [BLDG-B] a regional chain cut off on all sides (no link, no hop) counts a tenth, as in the spawn pick (refreshActive)
+      const sc = bd <= maxR ? ch.v / (1 + bd / 32) * (isoCh(ch) ? .1 : 1) : 0;
       if (sc > bs) { bs = sc; best = [ch, bArc / (ch.l || 1)]; }
     }
     return best;
@@ -440,6 +527,7 @@ export function createNpcManager(
   addEventListener('koop:body', () => {
     for (const k of Object.keys(saved)) delete saved[k]; Object.assign(saved, ldJ(memKey, {}));
     for (const k of Object.keys(seen)) delete seen[k]; Object.assign(seen, ldJ(seenKey, {}));
+    for (const k of Object.keys(deeds)) delete deeds[k]; Object.assign(deeds, ldJ(deedKey, {})); for (const k of Object.keys(rep)) delete rep[k]; Object.assign(rep, ldJ(repKey, {})); /* 내가 한 일과 동네 소문도 몸마다 */
     pAff.clear(); chatMap.clear(); memMap.clear();
     for (const [u, v] of Object.entries(saved)) { pAff.set(u, v.a || 0); chatMap.set(u, (v.c || []).map(m => ({ ...m, o: 1 }))); }
     for (const [u, v] of Object.entries(seen)) if (v[0] >= 3 && !(pAff.get(u) > .1)) pAff.set(u, .12);
@@ -519,11 +607,15 @@ export function createNpcManager(
       if (!net.chs.length) continue;
       const [ws, uFlow] = netFlow(net.chs, fh, wKey), nLoc = min(14, floor(uFlow * .55 * mixAt(net)));
       if (nLoc <= 0) continue;
+      // [BLDG-B] in the regional cities a chain with no link and no hop at either end (a pavement piece cut off on all sides) gets a tenth of
+      // its weight in the spawn pick, so the citizens start on the connected pavement and reach the junctions (gpu-a 1213-o: at Seomyeon
+      // 19 of 24 started on such pieces and paced them). The crowd size (uFlow) is unchanged
+      const [wsP, uP] = regCh(net) ? isoW(net.chs, ws) : [ws, uFlow];
       const cx = mid(net.tx), cz = mid(net.tz), [cGu, gPool] = poolFor(cx, cz, detectDistrict?.(...toLL(cx, cz, 4))?.name, 9);
       const ranked = gPool.map(n => { const sw = swFor(n, h, wKey, NK[27], cGu); return [n, sw, sw.weight + (hashString(`cn:${net.tx},${net.tz}:${n.uuid}`) % 1e3) * .0016]; }).sort((a, b) => b[2] - a[2]);
       for (let i = 0; i < ranked.length && i < nLoc; i++) {
         const [npc, sw] = ranked[i]; if (candMap.has(npc.uuid) || (trk?.in && trk.n === npc) || atHome(npc, h)) continue;
-        const hs = hashString(`cs:${net.tx},${net.tz}:${npc.uuid}`), pick = pickW(net.chs, ws, ((hs % 1e3) / 1e3) * uFlow);
+        const hs = hashString(`cs:${net.tx},${net.tz}:${npc.uuid}`), pick = pickW(net.chs, wsP, ((hs % 1e3) / 1e3) * uP);
         candMap.set(npc.uuid, { npc, ...sw, zone: pick.zn, placeLabel: sw.target.label, _c: pick, _f: .08 + ((hs >>> 8) % 84) * .01, _p: 1 });
       }
     }
@@ -590,12 +682,21 @@ export function createNpcManager(
       const [ws, tot] = netFlow(net.chs, fh, wKey), nCr = min((rc ? 64 : 32) * min(2, pl?.mul(mid(net.tx), mid(net.tz), h, wkEnd) || 1) * (rc ? min(2, max(1, rc.f)) : 1), floor(tot * .72 * mixAt(net)));
       lastDem.push(nCr);
       if (nCr <= 0) continue;
-      const [cGu, gPool] = poolFor(mid(net.tx), mid(net.tz), curGu);
+      const [cGu, gPool] = poolFor(mid(net.tx), mid(net.tz), curGu), [wsP, totP] = regCh(net) ? isoW(net.chs, ws) : [ws, tot];
       for (let s = 0; s < nCr; s++) {
         const id = `cr:${net.tx},${net.tz}:${s}`, prev = liveCr.get(id);
-        if (prev) { const dP = dpOf(prev); if (dP <= 210) cands.push({ l: prev, d: dP }); else liveCr.delete(id); continue; }
-        const hs0 = hashString(id), pick = pickW(net.chs, ws, ((hs0 % 1e3) / 1e3) * tot), dM = dpOf(pick);
-        if (dM <= 245) cands.push({ i: id, h: hs0, c: pick, f: .06 + ((hs0 >>> 8) % 88) * .01, r: gPool[(hs0 + s) % gPool.length], g: cGu, d: dM, n: net, s, p: gPool });
+        // [BLDG-B] a regional crowd citizen kept on a chain cut off on all sides (placed while the chunks around were still loading) is
+        // placed again once out of view (o: kept as it was when the new place is refused; no camera: never)
+        let o = null;
+        if (prev) { const dP = dpOf(prev); if (dP > 210) { liveCr.delete(id); continue; } if (!(isoCh(prev.ch) && camera && ridersUnseen(prev.x, prev.z))) { cands.push({ l: prev, d: dP }); continue; } o = prev; }
+        // the pick as before; one on a chain cut off on all sides is moved by the weights above (c0: the old pick, used when the new
+        // place is refused, so the crowd size stays)
+        const hs0 = hashString(id), r0 = (hs0 % 1e3) / 1e3, p0 = pickW(net.chs, ws, r0 * tot);
+        let pick = p0;
+        // up to 6 weighted picks (golden ratio steps): the first connected chain within 185 m
+        if (isoCh(p0)) for (let k = 0; k < 6; k++) { const q = pickW(net.chs, wsP, ((r0 + k * .618) % 1) * totP); if (!isoCh(q) && dpOf(q) <= 185) { pick = q; break; } }
+        const dM = dpOf(pick);
+        if (dM <= 245 || o) cands.push({ i: id, h: hs0, c: pick, c0: pick !== p0 && !o ? p0 : null, f: .06 + ((hs0 >>> 8) % 88) * .01, r: gPool[(hs0 + s) % gPool.length], g: cGu, d: o ? dpOf(o) : dM, n: net, s, p: gPool, o });
       }
     }
     cands.sort((a, b) => (!!b.l - !!a.l) || (a.d - b.d)); lastCands = cands.length;
@@ -605,8 +706,9 @@ export function createNpcManager(
     for (let i = 0; i < cands.length && cr.length < crMax; i++) {
       const it = cands[i];
       if (it.l) { placed.push([it.l.x, it.l.z]); cr.push(it.l); keptCr.add(it.l._cid); continue; }
-      const sp = sampleChain(it.c, it.f, it.h, placed, 2.2, dens && it.n && dens.flowAt(it.n.tx, it.n.tz, h, wkEnd)), dp = sp && dpOf(sp);
-      if (!sp || dp < minD || dp > 185) { lastRej[!sp ? 0 : dp < minD ? 1 : 2]++; continue; }
+      let sp = sampleChain(it.c, it.f, it.h, placed, 2.2, dens && it.n && dens.flowAt(it.n.tx, it.n.tz, h, wkEnd)), dp = sp && dpOf(sp);
+      if (it.c0 && (!sp || dp < minD || dp > 185)) { it.c = it.c0; sp = sampleChain(it.c, it.f, it.h, placed, 2.2, dens && it.n && dens.flowAt(it.n.tx, it.n.tz, h, wkEnd)); dp = sp && dpOf(sp); }
+      if (!sp || dp < minD || dp > 185 || (it.o && isoCh(it.c))) { if (it.o) { placed.push([it.o.x, it.o.z]); cr.push(it.o); keptCr.add(it.i); } else lastRej[!sp ? 0 : dp < minD ? 1 : 2]++; continue; }
       const Q = sim?.who(it.n.tx, it.n.tz, it.s, h, wkEnd, it.p);
       // 외형과 프로필을 맞춘다: 장소 규칙(학교 앞 아이, 공원 어르신)이 외형을 정하면 그에 맞는 시민을, 아니면 시민 프로필대로 외형을
       const [fa, fn] = fitLook(pl?.ar(sp.x, sp.z, h, wkEnd, it.h, sp.zone) || (slots.has(Q?.ar) ? Q.ar : crowdArch(it, sp.zone)), Q?.npc || it.r, it.p, it.h, hasA);
@@ -638,17 +740,54 @@ export function createNpcManager(
     a._tv = vi; a._tx = tx; a._tz = tz;
   }
 
+  // 이름 있는 시민의 길찾기 (public/nav/nav.js, 플레이어 자동 걷기와 같은 1m 칸 지도와 A*): 일과 목적지가 60~700m면
+  //   갈림길마다 가까워지는 쪽을 고르는 대신(막다른 길, 큰길 건너편에서 맴돌았다) 실제로 걸을 길을 찾아 그 길을 따라 걷는다.
+  //   한 번에 한 명씩, 프레임당 1.5ms. 같은 일과 동안 한 번만. 찻길을 건너는 구간 앞에서는 보도 길망 사람들처럼 보행 신호를 기다린다(a.xg).
+  //   길 끝(목적지)에 닿으면 가장 가까운 보도 길망 사슬로 돌아간다.
+  const NAVCH = { n0: [], n1: [], c: 9, v: 0, p: null }, navQ = []; let NAVM = null, navBusy = false;
+  const navAim = (a, x, z) => { if (a._np || a._nq || navQ.length > 6) return false; a._nq = [x, z]; navQ.push(a); void pumpNav(); return true; };
+  async function pumpNav() {
+    if (navBusy) return; navBusy = true;
+    try {
+      while (navQ.length) {
+        const a = navQ.shift(), q = a._nq; a._nq = null;
+        if (!q || !active.includes(a) || a.ab || a.kdT > 0) continue;
+        NAVM ||= import(new URL('../nav/nav.js', import.meta.url).href);
+        const m = await NAVM, G = globalThis.__game; if (!G) break;
+        const r = await m.plan(G, a.x, a.z, q[0], q[1], { budget: 1.5, goalR: 25 }).catch(() => null);
+        if (!r || r.pts.length < 2 || !active.includes(a) || a.ab) continue;
+        const g = r.grid, P = [], X = [];
+        for (const [x, z] of r.pts) P.push(x, z);
+        for (let i = 0; i + 1 < r.pts.length; i++) { // 이 구간이 보도에서 찻길로 들어서나 (골목 1.35는 빼고)
+          const [ax, az] = r.pts[i], [bx, bz] = r.pts[i + 1], L = Math.hypot(bx - ax, bz - az), c0 = m.cellOf(g, ax, az); let x = 0;
+          if (c0 >= 0 && g.kind[c0] !== 1 && g.kind[c0] !== 3) for (let t = 1; t < L && !x; t += 1) { const c = m.cellOf(g, ax + (bx - ax) * t / L, az + (bz - az) * t / L); if (c >= 0 && (g.kind[c] === 3 || g.kind[c] === 1 && g.cost[c] > 40)) x = 1; }
+          X.push(x);
+        }
+        a._np = { x: X, ch: a.ch }; a.pCh = a.ch; a.ch = NAVCH; a.pts = P; a.vi = 0; a.d = 1; a._tv = -1; a.ln = 0; a.xg = X[0] ? 1 : 0;
+      }
+    } finally { navBusy = false; }
+  }
+  // 찾은 길 끝: 가장 가까운 보도 길망 사슬 꼭짓점으로 (없으면 왔던 사슬로)
+  function navDone(a) {
+    const np = a._np; a._np = null;
+    let best = null, bd = 30, bi = 0;
+    for (const net of [chunkNets.get(`${floor(a.x / CS)},${floor(a.z / CS)}`)]) for (const ch of net?.chs || []) { const P = ch.p; for (let i = 0; i < P.length; i += 2) { const d = d2(P[i], P[i + 1], a.x, a.z); if (d < bd) { bd = d; best = ch; bi = i >> 1; } } }
+    const ch = best || np?.ch; if (!ch?.p) return;
+    a.ch = ch; a.pts = ch.p; a.zone = ch.zn ?? a.zone; a.vi = best ? bi : 0; a.d = a.vi > 0 && (a.hs0 & 1) ? -1 : 1; a._tv = -1;
+  }
+
   const availableWays = [], preferredWays = [];
   let pedGo = null;
   function advanceWay(a, cr) {
     const nV = a.pts.length >> 1, ni = a.vi + a.d;
+    if (a._np) { if (ni >= 0 && ni < nV) { a.vi = ni; a._tv = -1; if (a._np.x[ni]) a.xg = 1; return; } return navDone(a); }
     if (ni >= 0 && ni < nV) { a.vi = ni; a._tv = -1; return; }
     availableWays.length = preferredWays.length = 0;
     for (const l of (ni >= nV ? a.ch?.n1 : a.ch?.n0) || []) if (hRd(l[0].tx, l[0].tz)) {
       availableWays.push(l);
       if (l[0] !== a.pCh) preferredWays.push(l);
     }
-    const use = preferredWays.length ? preferredWays : availableWays;
+    const use = preferredWays.length ? preferredWays : availableWays, hop = ni >= nV ? a.ch?.hp1 : a.ch?.hp0;
     let pick = use.length ? use[(a.hs0 + (a._st = (a._st || 0) + 1)) % use.length] : null, b = 1e18;
     // 추적 NPC만 갈림길에서 목적지 앵커에 가장 가까워지는 길을 고른다
     if (a._g) for (const l of use) { const p = l[0].p, j = l[1] ? 0 : p.length - 2, q = d2(p[j], p[j + 1], ...a._g); if (q < b) { b = q; pick = l; } }
@@ -657,6 +796,12 @@ export function createNpcManager(
       a.pCh = a.ch; a.ch = pick[0]; a.pts = pick[0].p; a.zone = pick[0].zn;
       a.d = pick[1] ? -1 : 1; a.vi = pick[1] ? (a.pts.length >> 1) - 1 : 0; a._tv = -1;
       if (pick[2]) { if (!cr) a.wt = .55 + (a.hs0 % 6) * .12; a.xg = 1; }
+    } else if (hop && hRd(hop[0].tx, hop[0].tz)) {
+      // [BLDG-B] a dead end with a hop (deadHops): on to the vertex of the other chain, then either way along it
+      const [B, vi, x] = hop, nB = B.p.length >> 1;
+      a.pCh = a.ch; a.ch = B; a.pts = B.p; a.zone = B.zn; a.vi = vi; a._tv = -1;
+      a.d = vi <= 0 ? 1 : vi >= nB - 1 ? -1 : (a.hs0 + (a._st = (a._st || 0) + 1)) & 1 ? 1 : -1;
+      if (x) { if (!cr) a.wt = .55 + (a.hs0 % 6) * .12; a.xg = 1; }
     } else { a.d = -a.d; a.vi = cl(a.vi + a.d, 0, nV - 1); a._tv = -1; if (!cr) a.wt = 1.4 + (a.hs0 % 12) * .12; }
   }
 
@@ -724,10 +869,10 @@ export function createNpcManager(
   function drawGuests(dt) {
   for (const q of guests) {
     if (!q.lk) { const fk = { uuid: String(q.id), age: q.kid ? 9 : q.age || 40, sex: q.sex || '여자' }, ar = pickCitizenArchetype(fk), hs0 = hashString(fk.uuid), sl = slots.get(ar);
-      const lf = lookFor({ uuid: q.uid || fk.uuid, age: fk.age }, ar, hs0); q.lk = sl && { sl, hs: realHs(fk, hs0, sl.h || 1.68) * (q.kid ? .78 : 1), c: q.col ?? lf.c, lk: lf.lk }; }
+      const lf = lookFor({ uuid: q.uid || fk.uuid, age: fk.age }, ar, hs0); q.lk = sl && { sl, hs: realHs(fk, hs0, sl.h || 1.68) * (q.kid ? .78 : 1), c: q.col ?? lf.c, lk: lf.lk, wf: lf.wf }; }
     const L = q.lk; if (!L || L.sl.c.k >= L.sl.cap) continue;
     const slot = L.sl, k = slot.c.k++; slot.n++;
-    o3.position.set(q.x, q.y, q.z); o3.rotation.set(q.lean || 0, q.yaw || 0, 0, 'YXZ'); o3.scale.setScalar(L.hs); /* q.lean: 앉아 먹을 때 몸을 앞으로 숙임 */ o3.updateMatrix();
+    o3.position.set(q.x, q.y, q.z); o3.rotation.set(q.lean || 0, q.yaw || 0, 0, 'YXZ'); o3.scale.set(L.hs * (L.wf || 1), L.hs, L.hs * (L.wf || 1)); /* q.lean: 앉아 먹을 때 몸을 앞으로 숙임 */ o3.updateMatrix();
     slot.m.setMatrixAt(k, o3.matrix); slot.m.setColorAt(k, tmpCol.setHex(L.c)); if (slot.l) slot.l.set(L.lk, k * 3);
     if (q.mode !== 'walk') q.p = ((q.p || 0) + dt * .45) % 1;
     slot.r[k * 3] = (q.p || 0) - floor(q.p || 0); slot.r[k * 3 + 1] = q.an ?? (q.mode === 'walk' ? 1 : q.mode === 'sit' ? -2 : 0); /* q.an: 동작 번호를 직접 (-1 전화, 2 달리기) */ slot.r[k * 3 + 2] = slot.i + .19 + .19 * (q.smile ?? .3);
@@ -755,6 +900,7 @@ export function createNpcManager(
     const low = !!isLowSpec?.(), car = st?.car, kmh = abs(car?.speed || 0) * 3.6;
     if (!ride && (guestOnly || st?.mode === 'fly' && (playerPos.y || 0) - heightAt(playerPos.x, playerPos.z) > 40 || abs(car?.speed || 0) > 24)) { // guestOnly: 가게 안처럼 바깥이 안 보일 때는 손님만
       for (const s of slots.values()) { s.n = s.c.k = 0; }
+      nearAv?.hideAll();
       if (guests.length) drawGuests(dt); // 비행 중에도 집 안 가족은 그린다
       finishDraw(low);
       ringMesh.visible = false; pl?.props(); show(promptEl, 0); show(bub, 0); syncPill(false); if (!ride) cls(tickerEl, 'show', 0); return;
@@ -815,13 +961,13 @@ export function createNpcManager(
         if (!hm) {
           const an = r?.[3] && n.anchors[r[3]]; if (!an || a.isCrowd) continue;
           const x = toX(an.lon), z = toZ(an.lat), d = d2(x, z, a.x, a.z), gk = r[0] + r[2];
-          if (a._gk !== gk) { a._gk = gk; a._g = null; a._at = 0; }
-          if (!a._g && !a._at && d < 1500) aim(a, [x, z]);
+          if (a._gk !== gk) { a._gk = gk; a._g = null; a._at = 0; if (a._np) navDone(a); }
+          if (!a._g && !a._at && d < 1500) { aim(a, [x, z]); if (d > 60 && d < 700 && a._nk !== gk) { a._nk = gk; navAim(a, x, z); } } // 가까우면 실제 길을 찾아 걷는다
           if (d < 45 && !a._at) { if (/work|lunch|cafe|errand|commute/.test(r[2])) { homeIn.set(n.uuid, r[0]); for (const k of active.filter(k => k === a || k.npc.guardianUuid === n.uuid)) { active.splice(active.indexOf(k), 1); liveAct.delete(k.npc.uuid); } } else { a._at = 1; a._g = null; } }
           continue;
         }
         const x = toX(hm.lon), z = toZ(hm.lat), d = d2(x, z, a.x, a.z); if (d > 220) continue;
-        if (!a._g) aim(a, [x, z]);
+        if (!a._g) { aim(a, [x, z]); if (d > 60 && a._nk !== r[0] + 'h') { a._nk = r[0] + 'h'; navAim(a, x, z); } }
         if (d < 45) { homeIn.set(n.uuid, r[0]); for (const k of active.filter(k => k === a || k.npc.guardianUuid === n.uuid)) { active.splice(active.indexOf(k), 1); liveAct.delete(k.npc.uuid); } }
       }
     }
@@ -874,7 +1020,10 @@ export function createNpcManager(
       const rem = d2(tx, tz, a.x, a.z);
       // [BLDG-B] crowd citizens are made without wt (mkA, isCrowd): `undefined < .05` is false, so they crossed without looking at the
       // pedestrian light; a missing wt counts as 0
-      if (a.xg && !(a.wt >= .05)) { if (!pedGo || pedGo((a.x + tx) / 2, (a.z + tz) / 2, tx - a.x, tz - a.z)) a.xg = 0; else a.wt = .3; }
+      // [BLDG-B] and not on the flashing walk light (pedGo ahead): in its last seconds the walk light blinks, green and off every .25 s
+      // (signalPhaseState blinkOn), so a single look went one quarter second and not the next; walk now, .25 and .5 s on means a
+      // steady walk light with at least .25 s of it left
+      if (a.xg && !(a.wt >= .05)) { const mx = (a.x + tx) / 2, mz = (a.z + tz) / 2, dx = tx - a.x, dz = tz - a.z; if (!pedGo || pedGo(mx, mz, dx, dz) && pedGo(mx, mz, dx, dz, .25) && pedGo(mx, mz, dx, dz, .5)) a.xg = 0; else a.wt = .3; }
       const nc = a.talkT > 0 && a.w, spc = a.specT > 0, tk = !cr && open && sel?.uuid === a.npc.uuid, hl = a.hl && !ride, gr = a.grT > 0 && a.grW;
       // 반응: 사고가 나면 22m 안 사람들이 둘러서서 보고 셋 중 하나는 휴대폰으로 신고한다. 걸어서 가까이 지나가면 손을 흔든다.
       if (crash && simT - crash.t < .4 && a !== crash.a && !a.kdT && !a.st && !(a.wt > 99) && d2(a.x, a.z, crash.x, crash.z) < 22) {
@@ -939,7 +1088,7 @@ export function createNpcManager(
         gy = a.y = gy == null || abs(ty - gy) > 1.8 ? ty : gy + cl(ty - gy, -dt * 4.5, dt * 4.5);
       }
       const col = acc(a), k = slot.c.k++; slot.n++;
-      o3.position.set(a.x, gy, a.z); o3.rotation.set(a.kdT > 0 ? a.kdR : 0, a.yaw, 0); o3.scale.setScalar(a.hs); o3.updateMatrix();
+      a._gy = gy; o3.position.set(a.x, gy, a.z); o3.rotation.set(a.kdT > 0 ? a.kdR : 0, a.yaw, 0); if (a._av) o3.scale.set(0, 0, 0); else o3.scale.set(a.hs * (a.wf || 1), a.hs, a.hs * (a.wf || 1)); o3.updateMatrix(); /* _av: 가까워서 아바타 시스템(npc-avatars.js)이 그리는 시민은 접는다 */ /* wf: 체형 너비(look.js WIDTH, 아바타와 같은 표) */
       slot.m.setMatrixAt(k, o3.matrix);
       slot.m.setColorAt(k, col ? tmpCol.setHex(a.c).lerp(accCol.setHex(col), nc || hl ? .2 + .07 * sn6 : .16) : tmpCol.setHex(a.c)); if (slot.l && a.lk) slot.l.set(a.lk, k * 3);
       // 고개 돌리기: 걸어서 6.5m 안으로 지나가는 플레이어를 앞쪽에서 1.6초쯤 힐끗 보고 고개를 되돌린다(말 거는 상대면 계속 본다).
@@ -993,6 +1142,8 @@ export function createNpcManager(
         }
       }
     }
+    // 가까운 시민은 플레이어와 같은 아바타 시스템으로 (npc-avatars.js, 번들 밖)
+    if (nearAv) nearAv.step(dt, all, px, pz); else if (!nearP && !globalThis.__koopNoNearAv) nearP = import('./npc-avatars.js').then(m => { if (!disposed) nearAv = m.createNearAvatars({ scene, low, THREE }); }).catch(() => {});
     // 손님 인형(guests): 다른 모듈이 거리 시민과 같은 모델로 그려 달라고 넘긴 사람들 (집 안 가족 public/home/home.js).
     //   { x, y, z, yaw, mode: 'sit'|'walk'|'stand', p(걸음 위상), age, sex, id, kid } 를 받아 같은 인스턴스 메시에 그린다. 생각, 경로, 사회 활동은 없다.
     drawGuests(dt);
@@ -1021,7 +1172,7 @@ export function createNpcManager(
   }
 
   function dispose() {
-    disposed = true; ready = false; pl?.dispose(); setNav(0); closeDrawer(); removeEventListener('keydown', onKey, true);
+    disposed = true; ready = false; nearAv?.dispose(); pl?.dispose(); setNav(0); closeDrawer(); removeEventListener('keydown', onKey, true);
     for (const s of batches) { scene.remove(s.m); s.m.dispose(); s.g.dispose(); s.m.customDepthMaterial?.dispose(); }
     batches.length = 0; slots.clear(); guMap.clear(); guC.length = subPts.length = hubPts.length = 0; scene.remove(ringMesh);
     [cMat, boneTex, ringGeo, ringMat].forEach(x => x?.dispose?.()); cMat = boneTex = uB.value = null;
@@ -1128,7 +1279,7 @@ export function createNpcManager(
 
   return {
     readyPromise, social, get refreshCount() { return refreshN; }, get terminalFlow() { return regTerm; }, get shelterWait() { return regShel; },
-    get open() { return open; }, get citizens() { return citizens; }, get rest() { return restOn; }, hide, get active() { return active; }, get crowd() { return crowd; },
+    get open() { return open; }, get nearAv() { return nearAv; }, get citizens() { return citizens; }, get rest() { return restOn; }, hide, get active() { return active; }, get crowd() { return crowd; },
     get activeGu() { return curGu; }, get quietMode() { return quietMode; }, get nearest() { return nearest; }, get ride() { return ride; },
     openDrawer, closeDrawer, interactNearest,
     setQuietMode: v => { quietMode = !!v; if (quietMode) show(bub, 0); return quietMode; },

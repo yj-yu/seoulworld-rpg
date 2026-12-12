@@ -493,7 +493,7 @@ function updateCamera(dt) {
     st.camYaw += Mat(Ms(d), Mc(d)) * Mn(1, dt * (drv ? 3.2 : 2.5));
     st.camPitch += (.22 + (drv ? THREE.MathUtils.clamp(-(C.pitch || 0) * .45, -.08, .1) : 0) - st.camPitch) * Mn(1, dt * 2.2);
   }
-  const spr = st.mode === 'walk' && axes(keys)[2] && velVec.lengthSq() > 16;
+  const spr = st.mode === 'walk' && axes(keys)[2] && velVec.lengthSq() > 9;
   const tf = drv ? 65 + THREE.MathUtils.clamp((Ma(C.speed) * 3.6 - 55) / 125, 0, 1) * 14 + (C.boosting ? 5 : 0) : spr ? 69.5 : st.mode === 'fly' && !photo ? 65 + Mn(1, Mx(0, (st.flyVel.length() - 40) / (FLY_MAX - 40))) * 17 : 65; // 비행 속도감: 1000km/h에서 시야각 82도
   if (Ma(camera.fov - tf) > .02) { camera.fov += (tf - camera.fov) * Mn(1, dt * (drv ? 4.5 : 7)); upCam(); }
   else if (camera.fov !== tf) { camera.fov = tf; upCam(); }

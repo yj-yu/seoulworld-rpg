@@ -54,6 +54,16 @@ function open(sk, hour, name = '석촌 손칼국수') {
   assert.ok(['pay', 'out', 'in', 'eat'].every(s => seen.has(s)), 'states seen: ' + [...seen]);
   assert.ok(now.list.filter(r => r[2] === 'cust').some(r => !first.has(r[0])), 'new customers came in');
   assert.ok(seen.has('take') && seen.has('bring'), 'server takes orders and brings food');
+  // 숟가락: 먹는 손님 수만큼, 한 입 동안 그릇(0.84 m)과 입(약 1.1 m) 사이를 오간다
+  const spoon = a.room.group.children.find(o => o.isInstancedMesh && o.geometry.type === 'BoxGeometry' && o.count === now.list.filter(r => r[3] === 'eat' && r[4] === 'sit').length);
+  assert.ok(spoon, 'one spoon per eating customer');
+  if (spoon.count) { const ys = new Set(), M = new THREE.Matrix4(), P3 = new THREE.Vector3(); for (let i = 0; i < 40; i++) { a.sp.update(0.1, 0, 3); spoon.getMatrixAt(0, M); ys.add(Math.round(P3.setFromMatrixPosition(M).y * 20)); } assert.ok(Math.max(...ys) - Math.min(...ys) >= 3, 'spoon moves between bowl and mouth'); }
+  // 플레이어 주문: 홀 직원이 받으러 오고(take), 조리 뒤 가져오면(bring) 콜백. 더 시키면 같이 온다
+  let got = 0; const s0 = a.room.seats[0];
+  assert.ok(a.sp.orderFor(s0[0], s0[1], () => got++) && a.sp.orderFor(s0[0], s0[1], () => got++), 'server takes player orders');
+  const st2 = new Set(); for (let i = 0; i < 1200 && got < 2; i++) { a.sp.update(0.1, 0, 3); st2.add(a.sp.info().list.find(r => r[2] === 'server')?.[3]); if (i % 5 === 0) await new Promise(r => setImmediate(r)); }
+  assert.equal(got, 2, 'both dishes arrive (' + [...st2] + ')');
+  assert.ok(st2.has('take') && st2.has('bring'));
   // 말 걸기
   const c = now.list.find(r => r[2] === 'cust' && r[4] === 'sit'), out = [];
   a.sp.near(c[5] + 0.5, c[6], out);
@@ -69,6 +79,7 @@ function open(sk, hour, name = '석촌 손칼국수') {
 // 4. 연결: city-interact가 real 모드와 손님 메시를 실내 그리기에 넣는다
 {
   const src = fs.readFileSync(new URL('../public/interact/city-interact.js', import.meta.url), 'utf8');
+  assert.match(src, /orderSeat\(/); assert.match(src, /T\.exitPay/); assert.match(src, /tabShort/);
   assert.match(src, /shopPeople\(/); assert.match(src, /rs\.add\(m\)/); assert.match(src, /people\?\.taken/);
   assert.match(fs.readFileSync(new URL('../public/npc/npc.js', import.meta.url), 'utf8'), /guestOnly \|\|/);
 }

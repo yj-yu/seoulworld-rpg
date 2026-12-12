@@ -58,12 +58,16 @@ export function make(L) {
     return out;
   }
   // 얕은 쉘터(k 3): 서울식 쉘터도 작은 쉘터(깊이 2.3 m)도 안 맞아 표지 기둥만이던 대도시 정류장(광주,대전 700 m 안 약 13 %)은
-  //   인도가 2 ~ 3.5 m(차도 끝 ~ 건물 벽)라서, 길이 3.4 m, 깊이 1 m 쉘터를 길 쪽 1.2 m ~ 벽 쪽 1.6 m 안으로,
+  //   인도가 2 ~ 3.5 m(차도 끝 ~ 건물 벽)라서, 길이 3.4 m, 깊이 1 m 쉘터를 길 쪽 1.4 m ~ 벽 쪽 1.6 m 안으로,
   //   길 따라 0 ~ ±4.5 m 밀어 발자국(SLIM_FP)이 차도(등급 ≤ 5, 반폭 + 0.2 m),건물,물(coverAt 3) 밖이고 표지 기둥과 0.3 m 떨어진 첫 자리에 세움. 못 찾으면 그대로 기둥만
   const SLIM_L = 3.4, SLIM_D = 1, SLIM_FP = [];
   for (const a of [-1.7, -0.85, 0, 0.85, 1.7]) for (const d of [-0.5, 0, 0.5]) SLIM_FP.push([a, d]);
   const SLIM_TRY = [];
-  for (const ds of [0, -1.5, 1.5, -3, 3, -4.5, 4.5]) for (const dv of [0, -0.4, 0.4, -0.8, 0.8, -1.2, 1.2, 1.6]) SLIM_TRY.push([ds, dv]);
+  // 깊이 쪽은 0.2 m 간격(길 쪽 1.4 m ~ 벽 쪽 1.6 m, 가까운 순서): 대구 도심처럼 건물 앞 띠가 1 m 남짓인 곳(0.4 m 간격이면 건너뜀)
+  const SLIM_DV = [];
+  for (let k = -7; k <= 8; k++) SLIM_DV.push(Math.round(k * 2) / 10);
+  SLIM_DV.sort((a, b) => Mabs(a) - Mabs(b) || a - b);
+  for (const ds of [0, -1.5, 1.5, -3, 3, -4.5, 4.5]) for (const dv of SLIM_DV) SLIM_TRY.push([ds, dv]);
   // bad(x, z): 차도,건물,물이면 true. 반환 { cx, cz } | null
   function fitSlim(s, bad) {
     const tl = Mhypot(s.tx, s.tz) || 1, ux = s.tx / tl, uz = s.tz / tl, nx = -uz, nz = ux;

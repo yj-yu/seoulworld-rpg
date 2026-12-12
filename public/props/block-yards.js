@@ -1,0 +1,288 @@
+// 지방 계획 도심 큰 블록 안 넓은 맨 포장 마당(gpu-a shots-1213-s 울산 1: 삼산동 35.5385,129.3400 / 35.5405,129.3350, 창원 1: 상남동 35.2245,128.6825):
+//   블록 안 길,주차장 자료가 없어 건물 사이 수십 ~ 백 m가 맨 회색 판(cover 0)이고 밤엔 통째로 캄캄했음. 절차적 추정(실측 아님: 주차 칸,나무,가로등 위치 자료 없음)
+// 마당 찾기(지방 청크 = manifest에 없는 청크): 청크 + 40 m 둘레를 2 m 칸으로, 막힘 = 건물 안, 길(등급 ≤ 9) 0.5 m 안, 포장 아닌 땅(cover ≠ 0, ctx.cover 없으면 늘 포장)
+//   막힘까지 거리(chamfer) 9 m 이상인 칸이 4방향으로 60칸(240 m²) 이상 이어진 덩어리 = 마당 속, 거리 3 m 이상 칸으로 넓힌 것 = 마당. 덩어리 100 m 안 건물 4동 이상(도심)
+// 배치(마당 칸 주축 u = 칸 좌표 주성분, v = 직각, 원점 = 속 가운데):
+//   두 줄 주차(16 m 주기: 칸 줄 A v0 ~ v0 + 5, 줄 B v0 + 5 ~ v0 + 10, 통로 v0 + 10 ~ v0 + 16), 칸 2.5 × 5 m. 칸은 네 모서리,가운데가 마당이고 막힘 1.2 m 밖, 가운데 3.5 m 밖
+//   한 줄에 이어진 칸 3개 이상만. 칸 선 = 흰 0.1 × 0.02 × 5 m(칸 경계마다, 윗면 = 양끝 지반 최고 + 0.03). 9번째 칸마다 나무 섬(연석 2.3 × 0.15 × 4.6 m + 느티)
+//   줄 양끝 1.6 m 밖 나무(느티, 자리 막힘 1.5 m 밖) + 그 옆 의자(나무 섬 쪽 아님, 통로를 봄)
+//   통로 가운데 24 m마다 가로등(기둥 0.16 × 6.5 m, 팔 1.2 m, 머리): 밤 머리 발광 + 빛 웅덩이(promenades.js 밤 층 그대로: 길 가로등 streetlight-pools 재질, uGlow)
+//   칸 자리는 scene.userData.aptStalls(키 = 청크 + '#yards')로 교통에 넘김(세운 차, src/traffic/index.js refreshParked)
+// 다른 층 몫은 뺌: apt-grounds가 실제로 놓는 소품(칸 줄,놀이터,경비실 등, 같은 ctx로 다시 셈) 둘레 3 m, apt-lots 구역 원(둔산,상무) 안, KTX 역 300 m(ktx-forecourts, 역 주차장), 역,시장 주차장 자리 300 m(lot-gates.json),
+//   고속도로 휴게소 250 m(rest-areas.json), 작은 공원 면(small-parks-data.js OSM leisure=park 고리) 안과 3 m 둘레(small-parks 몫). 세 자료는 이 모듈 URL 기준으로 받고, 받기 전엔 빈 층(compute가 기다림)
+// 외딴 작은 건물(울산 3: 35.54055,129.33487, 17 m² 빨간 지붕 건물만 빈 판 가운데): 면적 ≤ 30 m², 높이 ≤ 4.5 m, 둘레 12 m 안 다른 건물 없음, 둘레 5 m 8점이 건물,길 밖 = 주차 관리실 추정
+//   긴 변 방향 u, 길이 가까운 쪽 v(없으면 해시) 1.4 m 앞에 차단기(노란 기둥 + 4.5 m 빨강,흰 줄무늬 팔, 높이 0.95 m), 반대쪽 1.0 m 뒤 낮은 철망 울타리(1.2 m, 양쪽 4 m 더)
+//   공원 면(+3 m) 안이면 화장실,정자로 보고 뺌. 부품마다 바닥 점이 건물 안이거나 길 0.3 m 안이면 그 부품 없음
+// 메시: 단위 상자 block-yards(Lambert + instanceColor, DC +1), 나무 = streamer.addTrees(가로수 풀,재질), 밤 가로등 머리 block-yard-lamp-heads + 빛 웅덩이 block-yard-light-pools(밤에만)
+// 번들 밖 모듈(public/props, totalJS 밖): src/street-props-bundle.js가 처음 쓸 때 URL로 받아 make(L).create(o)
+import { make as makeGrounds } from './apt-grounds.js';
+import { make as makeLots } from './apt-lots.js';
+export function make(L) {
+  const { THREE, createStreetProps, pip, isBldg, mergeParts, hash, run } = L;
+  const { max: Mmax, min: Mmin, floor: Mfloor, round: Mround, hypot: Mhypot, atan2: Matan2, abs: Mabs, sqrt: Msqrt, PI } = Math;
+  const lin = c => c.map(v => v ** 2.2);
+  const LINE = lin([0.92, 0.92, 0.88]), CURB = lin([0.62, 0.62, 0.6]), WOOD = lin([0.56, 0.4, 0.25]), IRON = lin([0.2, 0.21, 0.22]), POLE = lin([0.45, 0.47, 0.5]), HEAD = lin([0.96, 0.93, 0.82]);
+  const YEL = lin([0.92, 0.72, 0.1]), RED = lin([0.78, 0.12, 0.1]), WHITE = lin([0.95, 0.95, 0.95]), MESH = lin([0.3, 0.45, 0.32]);
+  // 아파트 마당은 그 모듈 배치 그대로(apt-grounds placeSteps, apt-lots 구역 원)
+  const AG = makeGrounds(L), AL = makeLots(L);
+  const isKr = (o, { tx, tz }) => !!o.manifest?.chunks && !o.manifest.chunks[tx + ',' + tz];
+  const C0 = 500, G = 2, PAD = 40, CORE = 9, WIDE = 3, MINC = 60;
+  // 반환 [{ x, y(가운데), z, yaw, s, col, p?, tree?: [종류 0 느티, 높이, 돌림], lh?(밤 머리) }]
+  //   기록 placeSteps.last = { yards: [{ x, z, cells }], stalls: [{ x, z, y, yaw }], lines, trees, benches, lamps, huts: [{ x, z }] }
+  // ex = [[x, z, 반경]](뺄 둘레), parks = [[x0, z0, x1, z1, 고리(세계 x, z, ...)]](뺄 공원 면)
+  function* placeSteps({ tx, tz, coll: own = [], bAt, rd, H, cover, ex = [], roads = [], parks = [] }) {
+    const out = [], rec = { yards: [], stalls: [], lines: 0, trees: 0, benches: 0, lamps: 0, huts: [] };
+    const inB = (x, z) => bAt(x, z).some(o => isBldg(o) && pip(x, z, o.pts));
+    const x0 = tx * C0 - PAD, z0 = tz * C0 - PAD, n = (C0 + 2 * PAD) / G, N = n * n;
+    // 1. 막힘 칸과 거리(m, chamfer 2 / 2.83)
+    const D = new Float32Array(N);
+    for (let j = 0; j < n; j++) {
+      if (j % 16 === 0) yield;
+      for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * G, z = z0 + (j + 0.5) * G; D[j * n + i] = inB(x, z) || rd(x, z, 0.5, 9, 0, 1) || (cover && cover(x, z) !== 0) ? 0 : 1e9; }
+    }
+    const DG = G * Math.SQRT2;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const q = j * n + i; let d = D[q]; if (!d) continue;
+      if (i) d = Mmin(d, D[q - 1] + G); if (j) { d = Mmin(d, D[q - n] + G); if (i) d = Mmin(d, D[q - n - 1] + DG); if (i < n - 1) d = Mmin(d, D[q - n + 1] + DG); }
+      D[q] = d;
+    }
+    for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) {
+      const q = j * n + i; let d = D[q]; if (!d) continue;
+      if (i < n - 1) d = Mmin(d, D[q + 1] + G); if (j < n - 1) { d = Mmin(d, D[q + n] + G); if (i < n - 1) d = Mmin(d, D[q + n + 1] + DG); if (i) d = Mmin(d, D[q + n - 1] + DG); }
+      D[q] = d;
+    }
+    yield;
+    // 뺄 칸: 아파트 상자 25 m 안, ex 둘레 안
+    const EXM = new Uint8Array(N);
+    const mark = (a0, b0, a1, b1, f) => { for (let j = Mmax(0, Mfloor((b0 - z0) / G)); j <= Mmin(n - 1, Mfloor((b1 - z0) / G)); j++) for (let i = Mmax(0, Mfloor((a0 - x0) / G)); i <= Mmin(n - 1, Mfloor((a1 - x0) / G)); i++) if (!f || f(x0 + (i + 0.5) * G, z0 + (j + 0.5) * G)) EXM[j * n + i] = 1; };
+    // apt-grounds가 실제로 놓는 것(칸 줄,놀이터,경비실,정자,분리수거장) 둘레 3 m(같은 ctx로 그 배치를 다시 셈)
+    for (const it of yield* AG.placeSteps({ coll: own, bAt, rd, H, roads })) { const r = Mmax(Mabs(it.s?.[0] || 0), Mabs(it.s?.[2] || 0)) / 2 + 3; mark(it.x - r, it.z - r, it.x + r, it.z + r); }
+    for (const [a0, b0, a1, b1, ring] of parks) if (a1 + 3 > x0 && a0 - 3 < x0 + n * G && b1 + 3 > z0 && b0 - 3 < z0 + n * G) mark(a0 - 3, b0 - 3, a1 + 3, b1 + 3, (x, z) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => pip(x + a, z + b, ring)));
+    for (const [ex0, ez0, r] of ex) if (ex0 + r > x0 && ex0 - r < x0 + n * G && ez0 + r > z0 && ez0 - r < z0 + n * G) mark(ex0 - r, ez0 - r, ex0 + r, ez0 + r, (x, z) => (x - ex0) ** 2 + (z - ez0) ** 2 < r * r);
+    // 칸 거리(밖은 0): 세계 점 → 칸
+    const dAt = (x, z) => { const i = Mfloor((x - x0) / G), j = Mfloor((z - z0) / G); return i < 0 || j < 0 || i >= n || j >= n ? 0 : D[j * n + i]; };
+    const own0 = i => { const x = x0 + (i % n + 0.5) * G, z = z0 + (Mfloor(i / n) + 0.5) * G; return Mfloor(x / C0) === tx && Mfloor(z / C0) === tz; };
+    // 2. 속 덩어리(이 청크 칸만), 마당 = 속에서 거리 3 m 이상 칸으로 넓힘
+    const lab = new Int32Array(N), yardOf = new Int32Array(N);
+    let nl = 0;
+    const blds = own.filter(b => isBldg(b) && b.pts?.length >= 6).map(b => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2]);
+    for (let s = 0; s < N; s++) {
+      if (lab[s] || D[s] < CORE || EXM[s] || !own0(s)) continue;
+      const id = ++nl, st = [s], cells = [];
+      lab[s] = id;
+      while (st.length) { const q = st.pop(); cells.push(q); const i = q % n, j = (q - i) / n; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const r = jj * n + ii; if (!lab[r] && D[r] >= CORE && !EXM[r] && own0(r)) { lab[r] = id; st.push(r); } } }
+      if (cells.length < MINC) continue;
+      let cx = 0, cz = 0;
+      for (const q of cells) { cx += x0 + (q % n + 0.5) * G; cz += z0 + (Mfloor(q / n) + 0.5) * G; }
+      cx /= cells.length; cz /= cells.length;
+      if (blds.filter(([bx, bz]) => Mhypot(bx - cx, bz - cz) < 100).length < 4) continue;
+      // 넓힘
+      const wide = [...cells];
+      for (const q of cells) yardOf[q] = id;
+      for (let k = 0; k < wide.length; k++) { const q = wide[k], i = q % n, j = (q - i) / n; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const r = jj * n + ii; if (!yardOf[r] && D[r] >= WIDE && !EXM[r] && own0(r)) { yardOf[r] = id; wide.push(r); } } }
+      // 주축(속 칸 좌표 주성분)
+      let sxx = 0, szz = 0, sxz = 0;
+      for (const q of cells) { const dx = x0 + (q % n + 0.5) * G - cx, dz = z0 + (Mfloor(q / n) + 0.5) * G - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+      const th = 0.5 * Matan2(2 * sxz, sxx - szz), ux = Math.cos(th), uz = Math.sin(th), vx = -uz, vz = ux;
+      rec.yards.push({ x: cx, z: cz, cells: cells.length });
+      yield* layout(id, cx, cz, ux, uz, vx, vz, wide);
+    }
+    function* layout(id, cx, cz, ux, uz, vx, vz, wide) {
+      const W = (u, v) => [cx + ux * u + vx * v, cz + uz * u + vz * v];
+      let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
+      for (const q of wide) { const dx = x0 + (q % n + 0.5) * G - cx, dz = z0 + (Mfloor(q / n) + 0.5) * G - cz, u = dx * ux + dz * uz, v = dx * vx + dz * vz; umin = Mmin(umin, u); umax = Mmax(umax, u); vmin = Mmin(vmin, v); vmax = Mmax(vmax, v); }
+      const inY = (x, z) => { const i = Mfloor((x - x0) / G), j = Mfloor((z - z0) / G); return i >= 0 && j >= 0 && i < n && j < n && yardOf[j * n + i] === id; };
+      // 상자 로컬 z = u(yaw = atan2(ux, uz)), 로컬 x = −v: 크기 s = [v 쪽, 높이, u 쪽]
+      const yaw = Matan2(ux, uz);
+      const box = (u, v, y, s, col, o = {}) => { const [x, z] = W(u, v); out.push({ x, y, z, yaw: o.yaw ?? yaw, s, col, ...o }); };
+      const tree = (u, v) => { const [x, z] = W(u, v); if (dAt(x, z) < 1.5 || !inY(x, z)) return false; const h = 6.5 + hash(x * 0.71, z * 1.13) * 2.5; out.push({ x, y: H(x, z), z, yaw: 0, s: [0, 0, 0], col: WOOD, tree: [0, h, hash(x, z) * 2 * PI] }); rec.trees++; return true; };
+      const lampAt = [];
+      for (let v0 = Mfloor((vmin - 0.5) / 16) * 16; v0 <= vmax; v0 += 16) {
+        yield;
+        for (const [ra, sv] of [[v0 + 2.5, -1], [v0 + 7.5, 1]]) {
+          // 이 줄 칸 자리(u 2.5 m 간격) 되는지
+          const ok = [];
+          for (let u = Mfloor(umin / 2.5) * 2.5; u <= umax; u += 2.5) {
+            const pts = [[u, ra], [u - 1.1, ra - 2.3], [u + 1.1, ra - 2.3], [u - 1.1, ra + 2.3], [u + 1.1, ra + 2.3]].map(([a, b]) => W(a + 1.25, b));
+            ok.push([u, pts.every(([x, z]) => inY(x, z) && dAt(x, z) >= 1.2) && dAt(...pts[0]) >= 3.5]);
+          }
+          // 이어진 칸 3개 이상
+          for (let a = 0; a < ok.length;) {
+            if (!ok[a][1]) { a++; continue; }
+            let b = a; while (b + 1 < ok.length && ok[b + 1][1]) b++;
+            const cnt = b - a + 1;
+            if (cnt >= 3) {
+              const uA = ok[a][0], uB = ok[b][0] + 2.5;
+              const gy = (u, v) => { const [x, z] = W(u, v); return H(x, z); };
+              for (let k = 0; k <= cnt; k++) {
+                const u = uA + k * 2.5, y = Mmax(gy(u, ra - 2.5), gy(u, ra + 2.5)) + 0.03;
+                box(u, ra, y, [5, 0.02, 0.1], LINE); rec.lines++;
+              }
+              for (let k = 0; k < cnt; k++) {
+                const u = uA + k * 2.5 + 1.25, [x, z] = W(u, ra);
+                if (k % 9 === 8 && k < cnt - 1) {
+                  // 나무 섬
+                  const y = gy(u, ra) + 0.075;
+                  box(u, ra, y, [4.6, 0.15, 2.3], CURB);
+                  tree(u, ra);
+                  continue;
+                }
+                rec.stalls.push({ x, z, y: H(x, z) + 0.03, yaw: Matan2(vx * sv, vz * sv) });
+              }
+              // 줄 양끝 나무 + 의자(통로 쪽을 봄)
+              for (const [ue, e] of [[uA - 1.6, -1], [uB + 1.6, 1]]) {
+                if (!tree(ue, ra)) continue;
+                const ub = ue + e * 1.3, vb = ra + sv * 1.2, [bx, bz] = W(ub, vb);
+                if (dAt(bx, bz) < 1.2 || !inY(bx, bz)) continue;
+                const g = H(bx, bz);
+                const bb = (du, dv, y, s, col) => { const [x, z] = W(ub + du, vb + dv); out.push({ x, y: g + y, z, yaw: Matan2(ux, uz), s, col }); };
+                bb(0, 0, 0.45, [0.4, 0.06, 1.6], WOOD);
+                bb(0, sv * 0.2, 0.7, [0.05, 0.4, 1.6], WOOD);
+                for (const du of [-0.6, 0.6]) bb(du, 0, 0.22, [0.36, 0.44, 0.06], IRON);
+                rec.benches++;
+              }
+            }
+            a = b + 1;
+          }
+        }
+        // 통로 가운데 가로등
+        const va = v0 + 13;
+        for (let u = Mfloor(umin / 24) * 24 + 12; u <= umax; u += 24) {
+          const [x, z] = W(u, va);
+          if (!inY(x, z) || dAt(x, z) < 2) continue;
+          lampAt.push([u, va]);
+        }
+      }
+      for (const [u, v] of lampAt) {
+        const [x, z] = W(u, v), g = H(x, z);
+        box(u, v, g + 3.25, [0.16, 6.5, 0.16], POLE);
+        box(u + 0.6, v, g + 6.45, [0.08, 0.08, 1.2], POLE);
+        const [hx, hz] = W(u + 1.15, v);
+        out.push({ x: hx, y: g + 6.37, z: hz, yaw, s: [0.42, 0.16, 0.28], col: HEAD, lh: 1 });
+        rec.lamps++;
+      }
+    }
+    // 3. 외딴 작은 건물(주차 관리실 추정)
+    const area = P => { let a = 0; for (let i = 0, m = P.length >> 1; i < m; i++) { const k = (i + 1) % m; a += P[i * 2] * P[k * 2 + 1] - P[k * 2] * P[i * 2 + 1]; } return Mabs(a) / 2; };
+    for (const b of own) {
+      if (!isBldg(b) || !(b.pts?.length >= 6)) continue;
+      const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      if (Mfloor(cx / C0) !== tx || Mfloor(cz / C0) !== tz || area(b.pts) > 30 || b.top - H(cx, cz) > 4.5) continue;
+      // 공원 면(+3 m) 안 작은 건물은 화장실,정자(small-parks 몫), 관리실 아님
+      if (parks.some(q => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([u, v]) => pip(cx + u, cz + v, q[4])))) continue;
+      if ([[12, 0], [-12, 0], [0, 12], [0, -12], [8.5, 8.5], [-8.5, 8.5], [8.5, -8.5], [-8.5, -8.5]].some(([a, c]) => bAt(cx + a, cz + c).some(o => o !== b && isBldg(o) && pip(cx + a, cz + c, o.pts)))) continue;
+      if (![...Array(8)].every((_, k) => { const a = k * PI / 4, x = cx + Math.cos(a) * 5, z = cz + Math.sin(a) * 5; return !inB(x, z) && !rd(x, z, 0, 9, 0, 1); })) continue;
+      // 긴 변 방향
+      const P = b.pts, m = P.length >> 1;
+      let L = 0, hu = [1, 0];
+      for (let i = 0; i < m; i++) { const k = (i + 1) % m, dx = P[k * 2] - P[i * 2], dz = P[k * 2 + 1] - P[i * 2 + 1], l = Mhypot(dx, dz); if (l > L) { L = l; hu = [dx / l, dz / l]; } }
+      const [ux, uz] = hu, vx = -uz, vz = ux;
+      let hw = 0;
+      for (let i = 0; i < m; i++) hw = Mmax(hw, Mabs((P[i * 2] - cx) * vx + (P[i * 2 + 1] - cz) * vz));
+      // 길 가까운 쪽
+      let side = 0;
+      for (let d = 4; d <= 40 && !side; d += 4) { const a = rd(cx + vx * d, cz + vz * d, 0, 9, 0, 1), c = rd(cx - vx * d, cz - vz * d, 0, 9, 0, 1); if (a !== c) side = a ? 1 : -1; }
+      if (!side) side = hash(cx * 0.3, cz * 0.7) < 0.5 ? 1 : -1;
+      const yaw = Matan2(ux, uz), W = (u, v) => [cx + ux * u + vx * v * side, cz + uz * u + vz * v * side];
+      const part = (u, v, y, s, col, o = {}) => { const [x, z] = W(u, v); if (inB(x, z) || rd(x, z, 0.3, 9, 0, 1)) return false; out.push({ x, y: H(x, z) + y, z, yaw, s, col, ...o }); return true; };
+      // 차단기: 기둥(u = −L/2) + 팔(+u 쪽 4.5 m, 0.5 m 줄무늬)
+      const va = hw + 1.4, ua = -L / 2;
+      if (part(ua, va, 0.5, [0.3, 1.0, 0.3], YEL)) for (let k = 0; k < 9; k++) part(ua + 0.25 + k * 0.5, va, 0.95, [0.1, 0.1, 0.5], k % 2 ? WHITE : RED);
+      // 울타리: 반대쪽 1.0 m 뒤, 양쪽 4 m 더, 2 m 판 + 기둥
+      const vf = -(hw + 1.0);
+      for (let u = -L / 2 - 4; u < L / 2 + 4 - 1e-9; u += 2) { if (part(u + 1, vf, 0.6, [0.04, 1.2, 2], MESH)) part(u, vf, 0.62, [0.06, 1.24, 0.06], IRON); }
+      rec.huts.push({ x: cx, z: cz });
+    }
+    placeSteps.last = rec;
+    return out;
+  }
+  const MAX = 16000, LMAX = 800, LED = [1, 0.82, 0.64], GLOW = 9, PX = 9, PZ = 9, LIFT = 0.29;
+  const RING = Array.from({ length: 8 }, (_, i) => [Math.cos(i * PI / 4), Math.sin(i * PI / 4)]);
+  // 웅덩이 자리 또는 null(promenades.js poolAt 그대로, 크기만 주차장 등 9 × 9 m)
+  const poolAt = (H, it) => {
+    const g = H(it.x, it.z), c = Math.cos(it.yaw), s = Math.sin(it.yaw);
+    for (const k of [1, 0.8, 0.6, 0.45]) if (RING.every(([u, v]) => { const lx = u * PX * k, lz = v * PZ * k; return Mabs(H(it.x + lx * c + lz * s, it.z - lx * s + lz * c) - g) <= 0.35; })) return { x: it.x, y: g + LIFT, z: it.z, yaw: it.yaw, k };
+    return null;
+  };
+  // 뺄 둘레 자료 셋 → [[x, z, 반경]]
+  // 작은 공원 자료(small-parks-data.js SMALL_PARKS) → [[x0, z0, x1, z1, 고리]]
+  const parksOf = data => (data || []).map(([x, z, , , , G = []]) => { const r = []; for (let i = 0; i + 1 < G.length; i += 2) r.push(x + G[i] / 10, z + G[i + 1] / 10); let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity; for (let i = 0; i < r.length; i += 2) { a0 = Mmin(a0, r[i]); a1 = Mmax(a1, r[i]); b0 = Mmin(b0, r[i + 1]); b1 = Mmax(b1, r[i + 1]); } return [a0, b0, a1, b1, r]; }).filter(q => q[4].length >= 6);
+  const exOf = ([ktx, lots, rest]) => [...(ktx?.s || []).map(q => [q[1], q[2], 300]), ...(lots?.sites || []).map(q => [q[2], q[3], 300]), ...(rest?.sites || []).map(q => [q.o[0], q.o[1], 250])];
+  const create = o => {
+    const { scene } = o, H = o.heightAt, st = o.streamer, lotC = AL.circlesOf(o).map(c => [c.x, c.z, c.r]);
+    let ex = o.blockYardsEx ? [...o.blockYardsEx, ...lotC] : null, parks = o.blockYardsParks || null;
+    if (!parks) import('./small-parks-data.js').then(m => { parks = parksOf(m.SMALL_PARKS); }).catch(() => { parks = []; });
+    if (!ex) {
+      const get = u => fetch(new URL(u, import.meta.url)).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      Promise.all([get('../props-ext/ktx-stations.json'), get('../data/lot-gates.json'), get('./rest-areas.json')]).then(a => { ex = [...exOf(a), ...lotC]; });
+    }
+    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QP = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), RX = new THREE.Vector3(1, 0, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
+    let freeT = [];
+    // 나무(small-parks.js plant 그대로: 느티 한 묶음)
+    const plant = placed => {
+      for (const f of freeT) f(); freeT = [];
+      const T = placed.filter(it => it.tree);
+      if (!st?.addTrees || !T.length) return;
+      const m = new Float32Array(T.length * 16);
+      let a0 = Infinity, a1 = -Infinity, y0 = Infinity, y1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      T.forEach((it, i) => { M4.compose(V.set(it.x, it.y, it.z), Q.setFromAxisAngle(UP, it.tree[2]), S.set(it.tree[1], it.tree[1], it.tree[1])).toArray(m, i * 16); a0 = Mmin(a0, it.x); a1 = Mmax(a1, it.x); b0 = Mmin(b0, it.z); b1 = Mmax(b1, it.z); y0 = Mmin(y0, it.y); y1 = Mmax(y1, it.y + it.tree[1]); });
+      freeT.push(st.addTrees('zelk', m, [(a0 + a1) / 2, (y0 + y1) / 2, (b0 + b1) / 2, Mhypot(a1 - a0, y1 - y0, b1 - b0) / 2 + 5]));
+    };
+    // 밤 층(promenades.js nightLayer 그대로)
+    const hm = new THREE.MeshLambertMaterial({ color: new THREE.Color(...HEAD), emissive: new THREE.Color(...LED), emissiveIntensity: 0 });
+    const hg = new THREE.BoxGeometry(0.42, 0.16, 0.28);
+    const heads = new THREE.InstancedMesh(hg, hm, LMAX);
+    heads.name = 'block-yard-lamp-heads'; heads.count = 0; heads.visible = false; heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(heads);
+    const pg = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2);
+    pg.deleteAttribute('uv'); pg.deleteAttribute('normal');
+    let pools = null, src = null, lit = [], dirty = false;
+    const glow = () => src?.material?.uniforms?.uGlow?.value || 0;
+    const fill = () => {
+      heads.count = 0;
+      for (const it of lit) { if (heads.count >= LMAX) break; heads.setMatrixAt(heads.count++, M4.compose(V.set(it.x, it.y, it.z), Q.setFromAxisAngle(UP, it.yaw), S.set(1, 1, 1))); }
+      heads.instanceMatrix.needsUpdate = true; heads.computeBoundingSphere();
+      if (pools) {
+        pools.count = 0;
+        for (const it of lit) { const p = pools.count < LMAX && H && poolAt(H, it); if (p) pools.setMatrixAt(pools.count++, M4.compose(V.set(p.x, p.y, p.z), Q.setFromAxisAngle(UP, p.yaw), S.set(PX * p.k, 1, PZ * p.k))); }
+        pools.instanceMatrix.needsUpdate = true; pools.computeBoundingSphere();
+      }
+      dirty = false;
+    };
+    const inner = createStreetProps({
+      ...o, geometry: mergeParts([[new THREE.BoxGeometry(1, 1, 1), [1, 1, 1]]]), maxCount: MAX, radius: [420, 260], move: 60, target: 'coll', col: true,
+      // 칸 자리를 scene.userData.aptStalls(키 = 청크 + '#yards')에, 3 km 밖 '#yards' 기록은 지움
+      compute: function* (ctx) {
+        if (!isKr(o, ctx)) return [];
+        while (!ex || !parks) yield;
+        const out = yield* placeSteps({ ...ctx, cover: o.coverAt, ex, parks }), ud = scene?.userData;
+        if (ud) {
+          const A = ud.aptStalls ||= new Map();
+          for (const q of A.keys()) { if (!q.endsWith('#yards')) continue; const [a, b] = q.slice(0, -6).split(',').map(Number); if (Mhypot(a - ctx.tx, b - ctx.tz) * 500 > 3000) A.delete(q); }
+          A.set(ctx.tx + ',' + ctx.tz + '#yards', placeSteps.last.stalls); ud.aptStallsV = (ud.aptStallsV | 0) + 1;
+        }
+        return out;
+      },
+      write: (it, i, m) => { Q.setFromAxisAngle(UP, it.yaw); if (it.p) Q.multiply(QP.setFromAxisAngle(RX, it.p)); m.setMatrixAt(i, M4.compose(V.set(it.x, it.y, it.z), Q, S.set(...it.s))); m.setColorAt(i, C.setRGB(...it.col)); },
+      onRebuild: placed => { plant(placed); lit = placed.filter(it => it.lh); dirty = true; },
+      onDispose: () => { for (const f of freeT) f(); freeT = []; },
+    });
+    inner.mesh.name = 'block-yards';
+    return {
+      get items() { return inner.items; }, get busy() { return inner.busy; }, mesh: inner.mesh, heads, get pools() { return pools; }, get trees() { return freeT.length; },
+      update(t, p) {
+        inner.update(t, p);
+        if (!src) {
+          src = scene.getObjectByName?.('streetlight-pools') || null;
+          if (src?.material) { pools = new THREE.InstancedMesh(pg, src.material, LMAX); pools.name = 'block-yard-light-pools'; pools.count = 0; pools.visible = false; pools.renderOrder = src.renderOrder; pools.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(pools); dirty = true; }
+        }
+        const gl = glow();
+        if (dirty && gl > 0.01) fill();
+        hm.emissiveIntensity = GLOW * gl;
+        heads.visible = heads.count > 0 && gl > 0.01;
+        if (pools) pools.visible = pools.count > 0 && gl > 0.01;
+      },
+      dispose() { inner.dispose(); scene.remove(heads); hg.dispose(); hm.dispose(); if (pools) { scene.remove(pools); pools.dispose?.(); } pg.dispose(); },
+    };
+  };
+  return { placeSteps, place: o => run(placeSteps(o)), exOf, parksOf, lotCircles: o => AL.circlesOf(o).map(c => [c.x, c.z, c.r]), create };
+}

@@ -34,7 +34,8 @@ export function famName(n, k, i, pool = [], fam = familyOf(n)) {
 // 아이 일과 (추정): 학교급별 수업이 끝나는 때와 학원. 쉬는 날은 동네와 집
 function kidPlan(age) {
   const [go, end, ac] = age <= 12 ? [8.3, 14, 17] : age <= 15 ? [8.1, 15.7, 20] : [7.7, 17.5, 22];
-  return [[go - 0.4, go, 'commute_transit', 'work', 1.1, 0, 'campus_commute'], [go, end, 'work_focus', 'work', 1, 1, 'study_session'],
+  /* 점심은 학교 급식 (12시 ~ 12시 50분) */
+  return [[go - 0.4, go, 'commute_transit', 'work', 1.1, 0, 'campus_commute'], [12, 12.85, 'lunch_local', 'work', 1, 1, 'campus_lunch'], [go, end, 'work_focus', 'work', 1, 1, 'study_session'],
     [end, end + 0.5, 'commute_transit', 'leisure', 1.1, 0, 'campus_commute'], [end + 0.5, ac, 'work_focus', 'leisure', 1, 1, 'study_session'], [0, 24, 'home_rest', 'home', 1, 1, 'home_rest']];
 }
 const kidRest = () => [[10.5, 12, 'park_leisure', 'leisure', 1.05, 0, 'park_leisure'], [15, 17.5, 'social_chat', 'leisure', 1.05, 0, 'evening_hangout'], [0, 24, 'home_rest', 'home', 1, 1, 'home_rest']];
@@ -74,4 +75,20 @@ export function homeWins(c) {
   const W = []; let a = null;
   for (let m = 0; m <= 1440; m++) { const h = m / 60, on = m < 1440 && famHomeAt(c, h); if (on && a == null) a = h; if (!on && a != null) { W.push([a, h]); a = null; } }
   return W.length === 1 && W[0][0] === 0 && W[0][1] >= 24 ? [] : W;
+}
+/**
+ * 가족 시민의 욕구 (추정, 0 ~ 100): 일과에서 읽는다. 일어난 뒤 시간과 일한 시간만큼 피곤해지고(ene),
+ * 마지막 끼니(일어나서 아침, 점심 일과, 함께 먹은 저녁 ate)에서 시간이 갈수록 배고파진다(hun). 자는 시간에는 회복 중으로 본다.
+ */
+export function famNeeds(c, h, ate = null) {
+  const P = c.plan || [], wake = P.filter(r => r[3] !== 'home' && r[0] >= 4 && r[0] < 12).reduce((a, r) => Math.min(a, r[0]), 7.5) - 0.5;
+  if (h < wake) return { ene: 75, hun: 70 };
+  const work = P.reduce((a, r) => a + (/work_focus/.test(r[2]) && r[0] < h ? (Math.min(h, r[1]) - r[0]) * (r[6] === 'study_session' ? 0.7 : 1) : 0), 0);
+  const ene = Math.max(10, Math.min(100, 100 - 6 * work - 2.5 * (h - wake)));
+  let last = wake; for (const r of P) if (/lunch/.test(r[2]) && r[0] <= h) last = Math.max(last, Math.min(h, r[0] + 0.5));
+  /* 저녁: 같이 먹었으면 그때, 아니면 집에 온 뒤(18시 반 이후) 한 시간 기다리다 알아서 먹는다 */
+  const back = P.filter(r => r[3] !== 'home' && r[1] >= 17 && r[1] <= h).reduce((a, r) => Math.max(a, r[1]), 0), own = Math.max(18.5, back) + 1;
+  if (h >= own && (ate == null || ate < own - 1)) last = Math.max(last, own);
+  if (ate != null && ate <= h) last = Math.max(last, ate);
+  return { ene: Math.round(ene), hun: Math.round(Math.max(5, Math.min(100, 100 - 12 * (h - last)))) };
 }

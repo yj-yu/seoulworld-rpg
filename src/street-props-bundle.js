@@ -54,7 +54,7 @@ import { createSidewalkBoards } from './sidewalk-boards.js'; //
 import { createAptNumbers } from './apt-numbers.js'; //
 
 const ALL = [['streetPoles', o => both(createStreetPoles(o), both(ext(o, 'rural-stops.js'), both(ext(o, 'promenades.js'), both(ext(o, 'rest-areas.js'), both(ext(o, 'bridge-details.js'), both(ext(o, 'regional-trees.js'), ext(o, 'river-parks.js')))))))], ['projSigns', createProjectingSigns], ['wallUnits', walls], ['rooftopProps', roofs],
-  ['civicProps', o => both(createCivicProps(o), both(ext(o, 'church-lights.js'), both(ext(o, 'school-yards.js'), both(ext(o, 'civic-sites.js'), both(ext(o, 'market-arcades.js'), both(ext(o, 'industry.js'), both(ext(o, 'ports.js'), both(ext(o, 'regional-campuses.js'), both(ext(o, 'market-gates.js'), both(ext(o, 'ped-streets.js'), both(ext(o, 'small-parks.js'), both(ext(o, 'hanok-lanes.js'), both(ext(o, 'market-streets.js'), ext(o, 'ktx-forecourts.js'))))))))))))))], ['alleyPots', createAlleyPots], ['boards', fronts], ['aptNumbers', o => both(createAptNumbers(o), both(ext(o, 'apt-blocks.js'), both(ext(o, 'apt-grounds.js'), both(ext(o, 'apt-night.js'), ext(o, 'apt-lots.js')))))]];
+  ['civicProps', o => both(createCivicProps(o), both(ext(o, 'church-lights.js'), both(ext(o, 'school-yards.js'), both(ext(o, 'civic-sites.js'), both(ext(o, 'market-arcades.js'), both(ext(o, 'industry.js'), both(ext(o, 'ports.js'), both(ext(o, 'regional-campuses.js'), both(ext(o, 'market-gates.js'), both(ext(o, 'ped-streets.js'), both(ext(o, 'small-parks.js'), both(ext(o, 'hanok-lanes.js'), both(ext(o, 'market-streets.js'), ext(o, 'ktx-forecourts.js'))))))))))))))], ['alleyPots', createAlleyPots], ['boards', fronts], ['aptNumbers', o => both(createAptNumbers(o), both(ext(o, 'apt-blocks.js'), both(ext(o, 'apt-grounds.js'), both(ext(o, 'apt-night.js'), both(ext(o, 'apt-lots.js'), ext(o, 'block-yards.js'))))))]];
 // streetPoles.life = 지방 마을 버스정류장 작은 쉘터,표지 기둥(public/props/rural-stops.js, scene.userData.xs의 v = 1 정류장). items는 가로등 기둥 층 그대로(가로등 getPoles)
 // streetPoles.life.life = 지방 강변,해변 산책로 난간,의자,가로등(public/props/promenades.js, 자료 promenades.json + traffic-ext/bike-paths.json)
 // streetPoles.life.life.life = 지방 고속도로 휴게소 주차장,차양,세운 차(public/props/rest-areas.js, 자료 rest-areas.json; 산책로는 그대로 .life.life 항목)
@@ -64,5 +64,6 @@ const ALL = [['streetPoles', o => both(createStreetPoles(o), both(ext(o, 'rural-
 // aptNumbers.life = 지방 판상 아파트 계단실,물탱크실(apt-blocks.js), .life.life = 단지 주차 칸,놀이터,경비실(public/props/apt-grounds.js)
 //   .life.life.life = 단지 밤 불빛(계단실 창 줄, 문주 등, 경비실 유리, 주차 가로등과 빛 웅덩이: public/props/apt-night.js; 단지 마당은 그대로 .life.life 항목)
 //   .life.life.life.life = 둔산,상무 단지 동 사이 빈 마당의 두 줄 주차장과 놀이터 더(public/props/apt-lots.js, 추정; 밤 불빛은 그대로 .life.life.life 항목)
+//   .life × 5 = 지방 도심 큰 블록 안 맨 포장 마당의 칸 선,나무,의자,가로등과 외딴 관리실 차단기,울타리(public/props/block-yards.js, 추정; 둔산,상무 마당은 그대로 .life × 4 항목)
 // o = { scene, manifest, heightAt, streamer, coll, isLowSpec } (모듈마다 필요한 것만 씀), game = window.__game(이름별 속성으로 붙임)
 export const createAllStreetProps = (o, game) => ALL.map(([k, f]) => game[k] = f(o));

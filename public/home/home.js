@@ -861,6 +861,8 @@ export async function createHome(G) {
   //   소파, 식탁 의자에 앉아 쉬다가 가끔 부엌(냉장고, 싱크대, 가스레인지)에 다녀온다. 밥을 차리면 식탁으로 모이고, 같이 먹으면 친구 욕구가 더 찬다.
   //   E로 말을 걸면 그 시각다운 한마디와 함께 친구 욕구가 찬다. 가족이 앉은 자리에는 앉을 수 없다.
   const SIT_Y = 0; // 거리 시민 앉기 동작은 엉덩이를 스스로 내린다 (벤치와 같은 기준)
+  const ATE = new Map(); /* 가족 시민이 같이 저녁을 먹은 게임 시각 (이번 실행 동안) */
+  const needOf = f => FAM && f.c ? FAM.famNeeds(f.c, famH(), ATE.get(f.q.id)) : { ene: 70, hun: 70 };
   let FAM = null; const BODYP = import(U('god/family.js')).then(m => { FAM = m; }, () => {});
   const famH = () => { const n = typeof G.npc === 'function' ? G.npc() : G.npc; return n?.simH ?? (+G.hour >= 0 ? +G.hour : (Date.now() / 36e5 + 9) % 24); };
   function makeFamily(fam) {
@@ -877,7 +879,7 @@ export async function createHome(G) {
       const sp = seats.shift(); if (!sp) return;
       const m = { k: fc.fam.k, l: fc.fam.l, name: fc.displayName };
       const q = { id: fc.uuid, age: fc.age, sex: fc.sex, kid: fc.age < 13, x: 0, y: 0, z: 0, yaw: 0, mode: 'sit', p: random() };
-      const f = { m, q, x: sp.seat.x, z: sp.seat.z, yaw: sp.seat.yaw, seat: sp, mode: 'sit', wait: 8 + random() * 20, t: -1e9 };
+      const f = { m, q, c: fc, x: sp.seat.x, z: sp.seat.z, yaw: sp.seat.yaw, seat: sp, mode: 'sit', wait: 8 + random() * 20, t: -1e9 };
       c.fam.push(f); poseFamily(f, 0);
     });
     NPC.guests = c.fam.map(f => f.q); c.npcMeshes = NPC.meshes; // 거리 시민과 같은 인스턴스 메시에 같이 그린다 (npc.js drawGuests)
@@ -928,7 +930,8 @@ export async function createHome(G) {
         const chairs = seats.filter(sp => /^chair/.test(sp.id) && !taken(sp, f));
         if (c.meal && chairs.length && !/^chair/.test(f.seat?.id || '')) goFamily(f, chairs[floor(random() * chairs.length)]);
         else if (c.meal) f.wait = 4;
-        else if (f.mode === 'sit' && kitchen.length && random() < 0.35 && (f.m.k === 'sp' || f.m.k === 'mo' || f.m.k === 'gm' || random() < 0.3)) goFamily(f, kitchen[floor(random() * kitchen.length)], 1);
+        else if (f.mode === 'sit' && needOf(f).ene < 30) f.wait = 20 + random() * 20; /* 지친 사람은 앉아 쉰다 */
+        else if (f.mode === 'sit' && kitchen.length && random() < (needOf(f).hun < 35 ? 0.7 : 0.35) && (f.m.k === 'sp' || f.m.k === 'mo' || f.m.k === 'gm' || random() < 0.3)) goFamily(f, kitchen[floor(random() * kitchen.length)], 1); /* 배고프면 부엌을 더 자주 */
         else { const free = seats.filter(sp => !taken(sp, f) && !/^chair/.test(sp.id)); if (free.length && (f.mode === 'stand' || random() < 0.5)) goFamily(f, free[floor(random() * free.length)]); else f.wait = 10 + random() * 20; }
       }
       poseFamily(f, dt);
@@ -947,13 +950,15 @@ export async function createHome(G) {
     const c = cur, n = (c?.fam || []).filter(f => /^chair/.test(f.seat?.id || f.goal?.sp?.id || '')).length; /* 식탁에 앉았거나 오는 중인 가족 */ if (!n) return;
     G.life?.apply?.([T.famMeal, { soc: 12 * n }, 'family', null, 0], T.famMeal);
     G.toast?.(tr(T.famMealT)); dispatchEvent(new CustomEvent('koop:act', { detail: { fx: 'talk', icon: '👪' } }));
+    const h = famH(); for (const f of c.fam) if (/^chair/.test(f.seat?.id || f.goal?.sp?.id || '')) ATE.set(f.q.id, h); /* 같이 먹은 가족은 배가 부르다 (famNeeds) */
     for (const f of c.fam) f.wait = 3 + random() * 6; // 다 먹고 나면 흩어진다
   }
   function talkFamily(f) {
     const c = cur, now = performance.now(), me = (typeof G.npc === 'function' ? G.npc() : G.npc)?.life?.n, h = (typeof G.npc === 'function' ? G.npc() : G.npc)?.simH ?? (+G.hour >= 0 ? +G.hour : (Date.now() / 36e5 + 9) % 24);
     const L = (LU.home.fam?.[f.m.k] || []).filter(([a, b]) => h >= a && h < b), fem = /여/.test(me?.sex || ''), old = +me?.age >= 60;
     const call = tr(f.m.k === 'gc' ? (fem ? '할머니' : '할아버지') : old ? (fem ? '어머니' : '아버지') : (fem ? '엄마' : '아빠'));
-    const line = L.length ? fill(tr(L[floor(random() * L.length)][2]), { me: call }) : tr('응?');
+    const nd = needOf(f), NL = nd.hun < 35 ? LU.home.famNeed?.hungry : nd.ene < 30 ? LU.home.famNeed?.tired : null; /* 배고프거나 지쳤으면 그 말부터 */
+    const line = NL && random() < 0.7 ? tr(NL[floor(random() * NL.length)]) : L.length ? fill(tr(L[floor(random() * L.length)][2]), { me: call }) : tr('응?');
     G.toast?.(`👪 ${tr(f.m.l)} ${tr(f.m.name || '')}: ${line}`);
     if (now - f.t > 3e5) { f.t = now; dispatchEvent(new CustomEvent('koop:act', { detail: { fx: 'talk', icon: '👪', n: tr(f.m.l) } })); } // 5분에 한 번만 욕구가 찬다
     void c;
@@ -1165,6 +1170,8 @@ export async function createHome(G) {
     enter, exit, near, critic, get active() { return !!cur; }, get room() { return cur; },
     // 시험용: 활동 하나를 바로 실행, 걷기 자리 옮기기
     act: (k, id) => { const sp = cur?.built.spots.find(s => s.id === id) || { acts: [k], x: cur?.lx, z: cur?.lz }; doAct(k, sp); },
+    fam: () => (cur?.fam || []).map(f => ({ name: f.m.name, k: f.m.k, ...needOf(f) })),
+    talk: i => cur?.fam?.[i] && talkFamily(cur.fam[i]),
     moveTo: (x, z, yaw = cur?.yaw) => { if (!cur) return; cur.lx = x; cur.lz = z; cur.yaw = yaw; },
   };
   return (G.home = api);

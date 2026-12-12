@@ -239,6 +239,16 @@ export function createQuestManager({ scene, manifest, st, fleet, traffic, zones,
         if (cd.errandCard) { const v = cd.errandCard(); addCard(v.got, v.title, v.desc, []); }
         // 제기차기: 지방 도시 명소,공원에서 한 판, 도시마다 최고 기록
         if (cd.jegiCard) { const v = cd.jegiCard(); addCard(v.got, v.title, v.desc, []); }
+        // 광장 비둘기: 낮에 가만히 서 있으면 곁으로 오는 비둘기, 도시마다
+        if (cd.pigeonCard) { const v = cd.pigeonCard(); addCard(v.got, v.title, v.desc, []); }
+        // 연날리기: 낮에 바닷가,강변,언덕 위 공원에서 60초 버티기, 도시마다
+        if (cd.kiteCard) { const v = cd.kiteCard(); addCard(v.got, v.title, v.desc, []); }
+        // 물고기 도감: 지방 도시 물가 낚시, 처음 잡은 고기마다
+        if (cd.fishCard) { const v = cd.fishCard(); addCard(v.got, v.title, v.desc, []); }
+        // 거리 공연: 저녁 버스커의 한 곡을 끝까지, 도시마다
+        if (cd.buskCard) { const v = cd.buskCard(); addCard(v.got, v.title, v.desc, []); }
+        // 소풍 보물찾기: 그날의 소풍 자리에서 돌 밑 쪽지 5장, 도시마다
+        if (cd.picnicCard) { const v = cd.picnicCard(); addCard(v.got, v.title, v.desc, []); }
         if (cd.heroCard) { const v = cd.heroCard(P.x, P.z); addCard(v.got, v.title, v.desc, v.go ? [['🦸 다음 부탁 자리로', () => { toggle(false); v.go(); }]] : []); }
         addCard(sm.cities > 0, `🧭 도착 도장 ${sm.cities}/${sm.total}, 완성 ${sm.complete}`, '서울 밖 도시에 들어서면 이름 배너와 첫 도착 도장, 도시 안 명소,역 근처(200~350m)에 가면 발견 도장. / 검색으로 해운대, 경주 첨성대 등', []);
         // 광역시 맛 지도(시장,먹거리 골목) 카드: 도시 카드보다 먼저, 모듈이 옛 판이면 없음

@@ -79,7 +79,7 @@ export function createMotion(THREE, opt = {}) {
     if (v === 2) return { a: both([2.35 - .25 * ph, .4, .25]), to: [-.08, 0, 0], hd: [-.3, 0, 0], F: [.18, .18], K: [1.35 - .5 * ph, 1.35 - .5 * ph] };
     const q = 1 - ph; return { a: both([.2 + .6 * q, .45 + 1.6 * ph, .35 + .2 * q]), to: [.08 * ph - .04, 0, 0], hd: [-.12, 0, 0], F: [.2 + .65 * q, .2 + .65 * q], K: [.25 + 1.05 * q, .25 + 1.05 * q] };
   }
-  const startJump = (spd, v) => { mo.lead ^= 1; mo.jv = v != null ? v : spd > 4 ? 1 : Mrnd() < .3 && mo.jv !== 2 ? 2 : 0; };
+  const startJump = (spd, v) => { mo.lead ^= 1; mo.jv = v != null ? v : spd > 2.9 ? 1 : Mrnd() < .3 && mo.jv !== 2 ? 2 : 0; };
   const startFid = (k, s) => { k ||= FIDK.filter(x => x !== mo.fid0)[Mf(Mrnd() * (FIDK.length - 1))]; mo.fid = { k, t: 0, s: s || (Mrnd() < .5 ? -1 : 1) }; mo.fid0 = k; };
 
   // 헤엄 자세. 몸을 눕힌 뒤라 '앞으로 든 팔'(f)은 몸 기준 머리 위쪽이고, 몸통 숙임 축(Rt)은 그대로라 팔돌리기는 f 하나로 된다.
@@ -221,7 +221,7 @@ export function createMotion(THREE, opt = {}) {
     dy = Math.atan2(Ms(dy), Mc(dy)) / Mx(dt, 1e-3);
     const grounded = state.mode === 'walk' && !walkAir && !fleet?.paraOpen && !inW && mo.swW < .5;
     mo.moving = spd > (mo.moving ? .22 : .35);
-    mo.running = spd > (mo.running ? 5.4 : 5.8);
+    mo.running = spd > (mo.running ? 2.5 : 2.9); // 걷기 1.4, 달리기 5 m/s 사이(Run 클립 제 속도 약 3 m/s)
     mo.moveW = ease(mo.moveW, grounded && mo.moving ? 1 : 0, dt * 5); mo.runW = ease(mo.runW, grounded && mo.running ? 1 : 0, dt * 4);
     mo.turn = ease(mo.turn, grounded ? cl1(dy * .25) * (.35 + .65 * mo.moveW) : 0, dt * 6);
     // 가만히 선 시간이 쌓이면 잔동작을 고르고, 움직이면 바로 풀어 준다
@@ -239,3 +239,8 @@ export function createMotion(THREE, opt = {}) {
   }
   return { mo, step, overlay, critique, fidgets: FIDK, set force(v) { mo.force = v || null; }, sit() { mo.sitT = .2; } };
 }
+
+// 걷기, 달리기 클립의 제 속도(디딘 발이 뒤로 밀리는 속도, 키 1.74/1.61 m 기준으로 잰 값, tests/avatar-motion.mjs가 다시 잰다): 남 걷기 1.34, 달리기 3.02,
+// 여 걷기 .97, 달리기 2.23 m/s. 재생 속도 = 실제 속도 / 제 속도라야 발이 미끄러지지 않는다. 범위 밖은 보폭이 달라야 하므로 자른다
+export const CLIP_V = { m: [1.34, 3.02], f: [.97, 2.23] };
+export const clipRateOf = (body, spd, run) => Math.min(run ? 2.4 : 1.7, Math.max(run ? .8 : .55, spd / (CLIP_V[body] || CLIP_V.m)[run]));

@@ -43,7 +43,7 @@
     "contrib:new": "node scripts/contrib.mjs new",
     "contrib:build": "node scripts/contrib.mjs build",
     "contrib:check": "node scripts/contrib.mjs check --sync",
-    "test:oss": "node scripts/contrib.mjs check --sync && node scripts/credits.mjs check && node tests/community-oss.mjs && node tests/data-contracts.mjs && node tests/player-b5.mjs && node tests/avatar-look.mjs && node tests/god-body.mjs && node tests/nav.mjs && node tests/i18n-coverage.mjs && node tests/home-indoor-ui.mjs && node tests/shop-people.mjs && node scripts/palaces/share-textures.mjs --check && node tests/validate-assets.mjs && node scripts/validate-assets.mjs",
+    "test:oss": "node scripts/contrib.mjs check --sync && node scripts/credits.mjs check && node tests/community-oss.mjs && node tests/data-contracts.mjs && node tests/player-b5.mjs && node tests/avatar-look.mjs && node tests/god-body.mjs && node tests/nav.mjs && node tests/will.mjs && node tests/i18n-coverage.mjs && node tests/home-indoor-ui.mjs && node tests/shop-people.mjs && node scripts/palaces/share-textures.mjs --check && node tests/validate-assets.mjs && node scripts/validate-assets.mjs",
     "sim": "node --max-old-space-size=12000 research/seoulsim/run.mjs",
     "sim:economy": "node --max-old-space-size=12000 research/seoulsim/economy.mjs --agents 200000 --bake --out out/economy && node research/seoulsim/economy-national.mjs --bake",
     "test:economy": "node tests/economy.mjs",

@@ -76,6 +76,7 @@ globalThis.fetch = async url => {
   const s = String(url);
   for (const k in files) if (s.includes(k)) { const b = fs.readFileSync(files[k]); return { ok: true, arrayBuffer: async () => ab(b) }; }
   if (s.includes('traffic-meta.json')) return { ok: true, json: async () => trafficMeta };
+  if (s.includes('bus-lane-roads.json')) return { ok: true, json: async () => JSON.parse(fs.readFileSync(new URL('../public/data/bus-lane-roads.json', import.meta.url), 'utf8')) };
   return { ok: false, status: 404 };
 };
 
@@ -160,7 +161,7 @@ try {
     piers.length = 0;
     if (process.env.AP_PATH) console.log(name, 'PATH', AP.path.slice(0, 14).map((e, i) => `${e.id}(${Math.round(e.L)},${Math.round(AP.off[i])},${Math.round(Math.atan2(e.dx0, e.dz0) * 57)}>${Math.round(Math.atan2(e.dx1, e.dz1) * 57)},sep${e.sep | 0},c${e.c})`).join(' '));
     if (process.env.AP_PIERS) setTimeout(() => console.log(name, 'piers', JSON.stringify(piers.map(p => [Math.round(p.x), Math.round(p.z)]))), 0);
-    { const XX = traffic.apm.X; let acc = 0, want = 150, pat = trips.indexOf(trips.find(t => t[0] === name)) % 2;
+    { const XX = traffic.apm.X; let acc = 0, want = 150, pat = process.env.AP_PAT ? +process.env.AP_PAT : trips.indexOf(trips.find(t => t[0] === name)) % 2;
       for (let i = 1; i < AP.path.length - 1 && want < 1e9; i++) {
         const e = AP.path[i], nl = XX.laneCount(e);
         const [la, lb] = traffic.apm.laneRange(e);
@@ -175,7 +176,7 @@ try {
       }
     }
     let sHits = 0, inHit = false;
-    let alT = 0, t = 0, n = 0, off = 0, walk = 0, ovl = 0, latSum = 0, latMax = 0, jerk = 0, prevSt = 0, reds = 0, crosses = 0, stopped = 0, hard = 0, prevV = 0, errs = 0, maxLatAcc = 0;
+    let busT = 0, alT = 0, t = 0, n = 0, off = 0, walk = 0, ovl = 0, latSum = 0, latMax = 0, jerk = 0, prevSt = 0, reds = 0, crosses = 0, stopped = 0, hard = 0, prevV = 0, errs = 0, maxLatAcc = 0;
     let arrived = false, prevK = -1, prevEdge = 0, dist = 0;
     const dt = 1 / 30, T0 = traffic.getSignalState().simTime;
     const ovSet = new Set();
@@ -199,7 +200,7 @@ try {
       if (Math.abs(yr * v) > maxLatAcc) { maxLatAcc = Math.abs(yr * v); if (process.env.AP_DEBUG && maxLatAcc > 8) console.log(name, 'latacc', maxLatAcc.toFixed(1), Math.round(car.pos.x), Math.round(car.pos.z), v.toFixed(1), AP.path[AP.k]?.id, Math.round(AP.s), pushed, 'st', car.steer.toFixed(2), JSON.stringify(car.ai), 'lat', AP.lat.toFixed(1), AP.lane, JSON.stringify(AP.ov), AP.nud, AP.path.slice(Math.max(0, AP.k - 1), AP.k + 2).map(q => q.id + ':' + Math.round(q.L) + ':' + q.c), AP.k, AP.path.length, AP.tail); }
       jerk += Math.abs(car.steer - prevSt); prevSt = car.steer;
       // 서 있던 이유(신호, 도착, 앞차가 섬/막힘/움직임, 예측)별 시간
-      if (Math.abs(v) < 0.3) { const w = AP.why, kk = !w || !w.length ? String(w) : w[2] === 0.6 ? 'signal' : w[2] === 0.3 ? 'dest' : w[3] ? 'lead' + (w[3].kind ? 'P' : w[3].ref.motion[1] < 0.3 ? (w[3].ref.blockT > 5 ? 'Blocked' : 'Stopped') : 'Moving') + (w[4] ? 'Pred' : '') : 'other'; why[kk] = (why[kk] || 0) + dt; stopped += dt; if (process.env.AP_DEBUG && stopped % 60 < dt) console.log(name, 'stuck', kk, w && w[3] && w[3].ref && w[3].ref.motion ? JSON.stringify([w[3].ref.kind, w[3].ref.edge?.id, Math.round(w[3].ref.motion[0]), +(w[3].ref.blockT || 0).toFixed(1), w[3].ref._who, +(w[3].ref.stuckT || 0).toFixed(1), +(w[3].ref.m2 ?? w[3].ref.motion[2]).toFixed?.(1), Math.round(w[0])]) : '', Math.round(t), Math.round(car.pos.x), Math.round(car.pos.z), 'edge', AP.path[AP.k].id, Math.round(AP.s), 'lane', AP.lane, 'lat', AP.lat.toFixed(1), 'blocked ahead', AP.sb); }
+      if (Math.abs(v) < 0.3) { const w = AP.why, kk = !w || !w.length ? String(w) : w[2] === 0.6 ? 'signal' : w[2] === 0.3 ? 'dest' : w[3] ? 'lead' + (w[3].kind ? 'P' : w[3].ref.motion[1] < 0.3 ? (w[3].ref.blockT > 5 ? 'Blocked' : 'Stopped') : 'Moving') + (w[4] ? 'Pred' : '') : 'other'; why[kk] = (why[kk] || 0) + dt; stopped += dt; if (process.env.AP_DEBUG && stopped % 60 < dt) if (process.env.AP_CHAIN && w && w[3] && w[3].ref) { const ch = []; let q = w[3].ref; for (let j = 0; j < 8 && q && q.motion; j++) { ch.push([q.kind, q.edge?.id, Math.round(q.motion[0]), q._who, +(q.blockT || 0).toFixed(0), Math.round(q.motion[4]), Math.round(q.motion[6]), q.motion[1].toFixed(1)]); q = q._who === 3 ? 'ME' : q._wr; if (q === 'ME') { ch.push('ME'); break; } } console.log(name, 'chain', JSON.stringify(ch)); } console.log(name, 'stuck', 'mw', AP.mwT?.toFixed(1), JSON.stringify(AP.rv), JSON.stringify(AP.kt), AP.lvT?.toFixed(1), AP.lsT?.toFixed(0), JSON.stringify(AP.ov), AP.nud, kk, w && w[3] && w[3].ref && w[3].ref.motion ? JSON.stringify([w[3].ref.kind, w[3].ref.edge?.id, Math.round(w[3].ref.motion[0]), +(w[3].ref.blockT || 0).toFixed(1), w[3].ref._who, +(w[3].ref.stuckT || 0).toFixed(1), +(w[3].ref.m2 ?? w[3].ref.motion[2]).toFixed?.(1), Math.round(w[0])]) : '', Math.round(t), Math.round(car.pos.x), Math.round(car.pos.z), 'edge', AP.path[AP.k].id, Math.round(AP.s), 'lane', AP.lane, 'lat', AP.lat.toFixed(1), 'blocked ahead', AP.sb); }
       // 신호: 앞 범퍼가 정지선을 넘는 순간 그 방향 신호가 지금과 1초 전 모두 적색이면 위반(적색 우회전 일시정지 후 통과는 뺀다)
       {
         const e = AP.path[AP.k], X = traffic.apm.X;
@@ -225,6 +226,7 @@ try {
         if (c !== 1) bad++; if (c === 2) side++;
       }
       n++;
+      if (!nearNode && Math.abs(v) > 1 && AP.lane === 0 && traffic.apm.X.laneCount(e) > 1 && traffic.apm.busOf(e) & 1) busT += 0.2; // 중앙 버스전용차로 주행(표본 0.2초마다, 막힌 길 비켜 가기 포함, 보고만 한다)
       if (bad && !nearNode) { off++; if (side) walk++; if (process.env.AP_DEBUG && off < 8) console.log(name, 'off', e.id, Math.round(car.pos.x), Math.round(car.pos.z), Math.round(AP.s), Math.round(e.L), v.toFixed(1), JSON.stringify(AP.kt), JSON.stringify(AP.rv), AP.ktN); }
       if (!nearNode && Math.abs(v) > 2) {
         const dev = Math.abs(AP.cte); latSum += dev; latMax = Math.max(latMax, dev);
@@ -236,7 +238,7 @@ try {
       }
     }
     if (traffic.autopiloting) traffic.autopilot(false);
-    const r = { name, route: Math.round(route), reach: AP.reach, km: +(dist / 1000).toFixed(2), arrived, sec: Math.round(t), kmh: +(dist / Math.max(1, t) * 3.6).toFixed(1), stoppedSec: Math.round(stopped), offPct: +(100 * off / Math.max(1, n)).toFixed(1), laneDevAvg: +(latSum / Math.max(1, n)).toFixed(2), maxLatAcc: +maxLatAcc.toFixed(1), hardBrakesPerKm: +(hard / 30 / Math.max(0.1, dist / 1000)).toFixed(2), reds, crosses, hits: ovl, alley: Math.round(alT), tail: [AP.tail, AP.tN, +(AP.gd || 0).toFixed(0)], goalM: +Math.hypot(car.pos.x - gx, car.pos.z - gz).toFixed(1), piers: piers.length, pierHits: sHits, errs, hb, why: Object.fromEntries(Object.entries(why).map(([a, b]) => [a, Math.round(b)])) };
+    const r = { name, route: Math.round(route), reach: AP.reach, km: +(dist / 1000).toFixed(2), arrived, sec: Math.round(t), kmh: +(dist / Math.max(1, t) * 3.6).toFixed(1), stoppedSec: Math.round(stopped), offPct: +(100 * off / Math.max(1, n)).toFixed(1), laneDevAvg: +(latSum / Math.max(1, n)).toFixed(2), maxLatAcc: +maxLatAcc.toFixed(1), hardBrakesPerKm: +(hard / 30 / Math.max(0.1, dist / 1000)).toFixed(2), reds, crosses, hits: ovl, alley: Math.round(alT), busLane: Math.round(busT), tail: [AP.tail, AP.tN, +(AP.gd || 0).toFixed(0)], goalM: +Math.hypot(car.pos.x - gx, car.pos.z - gz).toFixed(1), piers: piers.length, pierHits: sHits, errs, hb, why: Object.fromEntries(Object.entries(why).map(([a, b]) => [a, Math.round(b)])) };
     rows.push(r);
     console.log('[autopilot-drive]', JSON.stringify(r));
   }

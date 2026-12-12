@@ -90,7 +90,7 @@ function build(items, ch, [B, ways]) {
   const cx0 = ch.tx * 500, cz0 = ch.tz * 500, inCh = p => p[0] >= cx0 && p[0] < cx0 + 500 && p[1] >= cz0 && p[1] < cz0 + 500;
   const mine = items.filter(it => polyD(cx0 + 250, cz0 + 250, it.P) < 360); // 긴 터널은 점이 멀어도 경로가 지나가면 포함
   const out = [];
-  curW = near ? mine.filter(it => it.t == 6) : []; curIn = inCh;
+  curW = []; curIn = inCh; // 방음벽(type 6)은 그리지 않는다
   const vv = VETO[ch.tx + ',' + ch.tz]; curV = null;
   if (vv) { curV = new Set(); for (let i = 0; i < vv.length; i += 2) curV.add(vv[i] + ',' + vv[i + 1]); }
   if (near) medianBarriers(B, ways, inCh);
@@ -244,7 +244,7 @@ function build(items, ch, [B, ways]) {
         continue;
       }
       if (t == 7) { const m = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2]; if (inCh(m)) tollPlaza(B, P, Y, w); continue; }
-      if (t == 6) { for (const [Q, H] of wallRuns(P, Y, y => y > -900, inCh)) noiseWall(B, Q, H, w); continue; }
+      if (t == 6) continue; // 방음벽은 그리지 않는다 (차로 위에 서거나 꼬이는 버그)
       if (t == 3) {
         // 지하차도 진입로: 판 노면(아스팔트, 차선), 양쪽 옹벽과 땅 위 1 m 방호벽
         if (!inCh(P[0])) continue;

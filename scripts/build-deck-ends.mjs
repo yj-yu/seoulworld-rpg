@@ -26,12 +26,12 @@ for (const f of fs.readdirSync(CH)) {
     pieces.set(key, { a, z, L, ca: !!(fl & RFLAG_CONT0), cz: !!(fl & RFLAG_CONT1), dh: TIER_H[tier] });
   }
 }
-const adj = new Map(), ground = new Set(), dhMin = new Map();
+const adj = new Map(), ground = new Set(), dhMin = new Map(), dhMax = new Map();
 const link = (u, v, L) => { (adj.get(u) || adj.set(u, []).get(u)).push([v, L]); };
 for (const q of pieces.values()) {
   link(q.a, q.z, q.L); link(q.z, q.a, q.L);
   if (!q.ca) ground.add(q.a); if (!q.cz) ground.add(q.z);
-  for (const k of [q.a, q.z]) dhMin.set(k, Math.min(dhMin.get(k) ?? 99, q.dh));
+  for (const k of [q.a, q.z]) { dhMin.set(k, Math.min(dhMin.get(k) ?? 99, q.dh)); dhMax.set(k, Math.max(dhMax.get(k) ?? 0, q.dh)); }
 }
 // 여러 출발점 다익스트라 (작은 그래프라 단순 배열 큐)
 const dist = new Map(), Q = [];
@@ -43,7 +43,9 @@ while (Q.length) {
   for (const [v, L] of adj.get(u) || []) if (d + L < (dist.get(v) ?? Infinity)) { dist.set(v, d + L); Q.push([d + L, v]); }
 }
 const out = {};
-for (const [k, d] of [...dist].sort((a, b) => a[0] < b[0] ? -1 : 1)) if (G * d < dhMin.get(k) - .05) out[k] = +(G * d).toFixed(2);
+// 이음점 높이는 그 점에 닿는 모든 조각이 같은 값을 써야 한다: 거리 상한이 걸리거나, 층이 다른 조각이 만나는 점(13 m 조각과 6.5 m 조각)은
+// 낮은 쪽 min(층 높이, G x d)를 적는다. 워커는 이음 끝을 이 값 그대로 쓴다 (조각마다 따로 잡으면 4 ~ 5 m 단이 진다, 염창동 2026-12-12)
+for (const [k, d] of [...dist].sort((a, b) => a[0] < b[0] ? -1 : 1)) if (G * d < dhMax.get(k) - .05) out[k] = +Math.min(G * d, dhMin.get(k)).toFixed(2);
 const txt = JSON.stringify(out) + '\n';
 console.log(`[build-deck-ends] ${pieces.size} explicit deck pieces, ${ground.size} ground ends, ${Object.keys(out).length} end heights capped (grade ${G * 100}%)`);
 if (process.argv.includes('--check')) { const same = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === txt; console.log(same ? '[build-deck-ends] --check: same' : '[build-deck-ends] --check: WOULD CHANGE'); process.exit(same ? 0 : 1); }

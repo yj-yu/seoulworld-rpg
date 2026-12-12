@@ -15,7 +15,11 @@ export const SCOPE = {
   'seoulsim.nim.key.mem': '*',
   'seoulsim.nim.key.seen': '*',
   'seoulworld-rpg.psy.v1': '*',
+  // 시민이 기억하는 '내가 한 일'(태워다 줌, 말벗, 차로 침)과 동네 소문은 그 일을 한 몸의 것이다 (신이 다른 몸으로 가면 모른다)
+  'seoulsim.nim.key.deed': '*',
+  'seoulsim.nim.key.rep': '*',
 };
+export const BUDGET = 600000; // 몸 저장 전체 글자 수 상한 (localStorage는 출처마다 약 500만 자. 넘으면 오래된 시민 몸부터 잊는다)
 export const KEEP = 12; // 'me' 말고 기억해 두는 시민 몸 수 (오래된 몸은 다음에 깃들 때 새로 시작)
 export const AWAY_H = 6; // 이만큼(실제 시간) 떠나 있던 시민 몸은 그동안 스스로 살았으므로 욕구를 다시 맞춘다
 
@@ -59,7 +63,12 @@ export function swap(ls, to, seed, now = Date.now(), settle = null) {
   // 오래된 시민 몸 정리 ('me' 와 지금 몸은 남긴다)
   const old = Object.keys(s.by).filter(k => k !== 'me' && k !== to).sort((a, b) => (s.by[b].t || 0) - (s.by[a].t || 0)).slice(KEEP);
   for (const k of old) delete s.by[k];
-  ls.setItem(STORE, JSON.stringify(s));
+  let txt = JSON.stringify(s);
+  while (txt.length > BUDGET) { /* 크기 상한: 가장 오래된 시민 몸부터 ('me'와 지금 몸은 남긴다) */
+    const o2 = Object.keys(s.by).filter(k => k !== 'me' && k !== to).sort((a, b) => (s.by[a].t || 0) - (s.by[b].t || 0))[0];
+    if (!o2) break; delete s.by[o2]; txt = JSON.stringify(s);
+  }
+  ls.setItem(STORE, txt);
   return { prev, fresh, away, settle: st };
 }
 

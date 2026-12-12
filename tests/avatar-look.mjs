@@ -25,7 +25,7 @@ const hexLab = h => {
   return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
 };
 const N = 4000, by = (age, sex, o) => Array.from({ length: N }, (_, i) => L.citizenLook({ uuid: `t${age}${sex}${i}`, age, sex }, o));
-const W = by(35, 'f', { month: 12 }), Ls = W.map(x => hexLab(x.skin)[0]), mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+const W = by(35, 'f', { month: 12 }), Ls = W.map(x => hexLab(x.skin)[0] - L.SHOW_L), mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 const mL = mean(Ls), sdL = Math.sqrt(mean(Ls.map(v => (v - mL) ** 2)));
 // Jung 2017: 세 분위 평균 60.7, 63.9, 66.7 (전체 평균 약 63.7, 분위 폭으로 본 SD 약 2.9)
 assert.ok(Math.abs(mL - 63.7) < .8 && sdL > 2.2 && sdL < 3.4, `women skin L* ${mL.toFixed(1)} sd ${sdL.toFixed(2)}`);
@@ -35,10 +35,15 @@ const gray = age => by(age, 'm', {}).filter(x => [L.HAIR.salt, L.HAIR.gray, L.HA
 for (const [age, want] of [[30, 0], [45, .08], [55, .22], [65, .45], [75, .7]]) assert.ok(Math.abs(gray(age) - want) < .03, `gray hair at ${age}: ${gray(age).toFixed(3)} vs ${want}`);
 for (const [age, want] of [[9, .25], [16, .5], [30, .45], [50, .4], [70, .3]]) { const g = by(age, 'm', {}).filter(x => x.glasses).length / N; assert.ok(Math.abs(g - want) < .03, `glasses at ${age}: ${g.toFixed(3)}`); }
 assert.deepEqual(L.citizenLook({ uuid: 'same', age: 40, sex: 'f' }, { month: 5 }), L.citizenLook({ uuid: 'same', age: 40, sex: 'f' }, { month: 5 }), 'deterministic per person');
+// 체형: BMI 25 이상(체형 1, 2) 남 45.6%, 여 27.8% (국민건강영양조사 2023). 수염은 20세 이상 남성만
+for (const [sex, want] of [['m', .456], ['f', .278]]) { const o = by(45, sex, {}).filter(x => x.bw >= 1).length / N; assert.ok(Math.abs(o - want) < .03, `obese share ${sex} ${o.toFixed(3)} vs ${want}`); }
+assert.ok(by(30, 'f', {}).every(x => !x.bd) && by(15, 'm', {}).every(x => !x.bd), 'no beard for women and teens');
+const bd = by(40, 'm', {}).filter(x => x.bd).length / N; assert.ok(bd > .05 && bd < .15, 'visible facial hair share ' + bd);
+assert.equal(L.WIDTH[2], 1); assert.ok(L.WIDTH.every((w, i) => !i || w > L.WIDTH[i - 1]), 'build widths increase');
 const suit = by(40, 'm', { formal: true }); assert.ok(suit.every(x => x.top === x.bottom), 'formal look is one suit');
 
 // 3) 옷 색이 피부처럼 보이면 안 된다: 모든 계절, 모든 옷 색과 피부 분포 중심(어두움, 보통, 밝음) 사이 CIE76 거리 18 이상
-const skins = [[60.7, 12.6, 17.8], [63.9, 11.1, 18.1], [66.7, 9.8, 17.5]];
+const skins = [[60.7, 12.6, 17.8], [63.9, 11.1, 18.1], [66.7, 9.8, 17.5]].map(([l, a, b]) => [l + L.SHOW_L, a, b]); // 화면용 피부(보정 뒤)와 비교
 const clothes = new Set(); for (const mo of [1, 4, 7, 10]) for (const x of by(30, 'f', { month: mo }).slice(0, 1500)) { clothes.add(x.top); clothes.add(x.bottom); }
 for (const c of clothes) { const q = hexLab(c), d = Math.min(...skins.map(s => Math.hypot(q[0] - s[0], q[1] - s[1], q[2] - s[2]))); assert.ok(d >= 18, `cloth ${c} too close to skin (dE ${d.toFixed(1)})`); }
 
