@@ -92,6 +92,16 @@ export function createTiltPool({ streamer, heightAt, coverAt }) {
 // pools: [{ x, z, yaw, rx, rz }] (centre, plane yaw, half sizes in m); returns a Float32Array of factors (at least POOL_DIM_MIN)
 export const POOL_DIM_MIN = 0.4;
 const poolFall = r2 => (r2 >= 1 ? 0 : (1 - r2) ** 2.2 * (0.28 + 0.72 / (1 + 7.5 * r2)));
+// [BLDG-B] pool size for a lamp: the traffic-meta pool of its class sized for a road of that class (c1 about 17 m, c2 about 14 m); a
+// narrower road steps down (c1 below 13 m takes the c2 pool, c2 below 10.5 m the default 7.5 x 10). gpu-a shots-1213-x Daegu
+// Beomeo 35.8605,128.6280: a c1 road only 8 m wide with lamps on both sides every 32 m had 20 x 30 m pools that flooded the road and
+// both pavements end to end, still blown white after the overlap factor. Lamps with no width (older callers) keep their class pool
+export const POOL_MIN_W = { 1: 13, 2: 10.5 };
+export function poolSize(c, w, pool = TM.pool) {
+  let k = c;
+  if (Number.isFinite(w)) { if (k === 1 && w < POOL_MIN_W[1]) k = 2; if (k === 2 && w < POOL_MIN_W[2]) k = 0; }
+  return pool?.[k] || [7.5, 10, pool?.[c]?.[2] ?? 0.29];
+}
 export function poolOverlapDims(pools) {
   const n = pools.length, out = new Float32Array(n).fill(1), G = 32, grid = new Map();
   pools.forEach((p, i) => { const k = Mfloor(p.x / G) * 65536 + Mfloor(p.z / G); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
@@ -189,11 +199,11 @@ export function createStreetlights({ scene, manifest, heightAt, coverAt, streame
   }
   function apply(lamps, x, z) {
     let poolCount = 0, poleCount = 0, teeCount = 0;
-    const od = poolOverlapDims(lamps.map(p => { const [rx, rz] = TM.pool?.[p.c] || [7.5, 10], k = p.tee ? p.pool || 1 : 1; return p.tee ? { x: p.x, z: p.z, yaw: p.yaw, rx: rx * k, rz: rz * k } : { x: p.hx, z: p.hz, yaw: p.yaw, rx, rz }; }));
+    const od = poolOverlapDims(lamps.map(p => { const [rx, rz] = poolSize(p.c, p.w), k = p.tee ? p.pool || 1 : 1; return p.tee ? { x: p.x, z: p.z, yaw: p.yaw, rx: rx * k, rz: rz * k } : { x: p.hx, z: p.hz, yaw: p.yaw, rx, rz }; }));
     lamps.forEach((p, li) => {
       matrix.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
       if (p.tee && teeCount < TEE_MAX) teeMesh().setMatrixAt(teeCount++, matrix); else poles.setMatrixAt(poleCount++, matrix);
-      const [rx, rz, lift] = TM.pool?.[p.c] || [7.5, 10, 0.29];
+      const [rx, rz, lift] = poolSize(p.c, p.w);
       let pm = null;
       // T 자형: 두 등이 1 m 남짓 떨어져 있어 빛 웅덩이를 둘 그리면 겹쳐서 두 배로 밝아진다. 기둥 밑에 하나만, 넓게(p.pool 배) 그린다.
       // 광장 가장자리처럼 둘레 지형이 오르내리는 곳은 큰 웅덩이가 지형에서 뜨므로, 맞을 때까지 줄여 본다.

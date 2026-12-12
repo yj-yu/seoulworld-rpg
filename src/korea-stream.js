@@ -486,6 +486,9 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
     return (g(x0, y0) * (1 - u) + g(x1, y0) * u) * (1 - v) + (g(x0, y1) * (1 - u) + g(x1, y1) * u) * v;
   };
 
+  // [BLDG-B] nameRev: count of loaded tiles that brought road names; src/traffic/index.js re-picks the regional signal plates when it
+  // changes (a plate placed before its tile loaded stayed hidden: gpu-a shots-1213-x, 0 OSM-named plates in the browser)
+  let nameRev = 0;
   const getMvt = (mx, my, sig) => cached(mvtC, mvtI, `${mx}_${my}`, async () => {
     try {
       const tpl = mvtTpl || await (tplP ||= urls[0] ? fetch(urls[0]).then(r => (r.ok ? r.json() : null)).then(j => (mvtTpl = j?.tiles?.[0] || null)).catch(() => null) : null);
@@ -552,6 +555,7 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
         const P = f.props, ko = f.type === 2 && (P[K[15]] || P.name); if (!ko || !/[\uac00-\ud7a3]/.test(ko)) continue;
         for (const r of f.rings) { const pr = proj(r, f.extent, 0); if (pr) n0.push({ ko, en: P['name:en'] || P.name_en || '', c: NC[P.class] || 4, pts: pr.pts }); }
       }
+      if (n0.length) nameRev++;
       const tx0 = (t2lo(mx, 14) - O.lon) * O.kx, tx1 = (t2lo(mx + 1, 14) - O.lon) * O.kx;
       const tz0 = -(t2la(my, 14) - O.lat) * O.kz, tz1 = -(t2la(my + 1, 14) - O.lat) * O.kz;
       return lruS(mvtC, `${mx}_${my}`, { x0: Mn(tx0, tx1), x1: Mx(tx0, tx1), z0: Mn(tz0, tz1), z1: Mx(tz0, tz1), r: r0, b: b0, w: w0, ww: ww0, z: z0, p: p0, n: n0 }, 56);
@@ -1068,7 +1072,7 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
     setGroundFill: hex => { gHex = hex; horizon?.mat?.emissive.setHex(hex); },
     buildTerrain, buildChunk, patchChunk, detectRegion,
     getLakeData: (tx, tz) => lruG(lakeC, `${tx},${tz}`) || null,
-    roadNamesAt,
+    roadNamesAt, get nameRev() { return nameRev; },
     hasLakeEntry: (tx, tz) => lakeC.has(`${tx},${tz}`),
   };
 }

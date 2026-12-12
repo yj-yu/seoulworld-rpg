@@ -20,6 +20,7 @@ import { createShelf, SHELF_GOAL, SHELF_REWARD } from './shelf-core.js';
 import { createTransitPass, GOAL as PASS_GOAL } from './transit-pass.js';
 import { createBusRide, nextStops, rideCard } from './bus-ride-core.js';
 import { createFinds, FIND_REWARD, FIND_AFTER_H, SNACKS } from './finds-core.js';
+import { createStones, swayAt as stSwayAt, radiusOf as stRadiusOf, STONE_COVER, STONE_COL, FLAT as ST_FLAT, MAX_STONES as ST_MAX, MIN_STONES as ST_MIN, NEAR_M as ST_NEAR, FALL_S as ST_FALL_S, STONE_XP } from './stone-core.js';
 import { createFire, fireSites, showAt as fwShowAt, nextIn as fwNextIn, showFor as fwShowFor, pointsAt as fwPointsAt, SHOW_S as FW_SHOW_S, SEE_R as FW_SEE_R, WATCH_R as FW_WATCH_R, SOUND_V as FW_SOUND_V, FIRE_XP } from './fire-core.js';
 import { createSnow, manParts, heightCm, PARTS_PER_MAN, SNOW_COL, SNOW_XP, R_MIN as SN_R_MIN, HEAD_R as SN_HEAD_R, MELT_H } from './snow-core.js';
 import { createPicnic, siteOf as pcSiteOf, slipsFor, heat as pcHeat, daytime as pcDaytime, N as PC_N, SHOW_R as PC_SHOW_R, PICNIC_XP, SLIP_PARTS, SLIP_COL } from './picnic-core.js';
@@ -1281,6 +1282,137 @@ body.ui-z #city-cine .cc-box{scale:var(--uiz);transform-origin:50% 100%}
         + `<small><span>밤 7시부터 11시까지 15분마다 지방 바닷가나 호숫가에서 90초 동안</span> <span>(게임 속 행사)</span></small>`,
     };
   }
+  // 돌탑 쌓기(stone-core.js): 지방 도시 숲,공원,바위 땅(coverAt 1,2,6, 차도,물,지붕 밑 아님)을 걸으면 왼쪽 칸(아래에서 580 px: 다른 칸과 안 겹침).
+  // 단추로 시작하면 발 앞에 바닥 돌, 다음 돌은 탑 위에서 흔들리고 '올리기'를 누른 순간 가운데 가까우면 얹힘(키 없음). 빗나가면 그 돌만 굴러떨어지고 끝.
+  // 돌 3개 넘는 탑은 세상에 남음. 300 m 안 탑 6개까지 + 쌓는 탑 + 흔들리는 돌 + 떨어지는 돌을 InstancedMesh 1개(그리기 1번)로. 쌓는 동안,떨어지는 동안만 프레임
+  const stones = createStones(core.saved), stBox = D.createElement('div');
+  stBox.id = 'journey-stone';
+  const stcss = D.createElement('style');
+  stcss.textContent = '#journey-stone{position:fixed;left:16px;bottom:580px;z-index:39;max-width:min(250px,72vw);padding:8px 12px;border-radius:10px;background:rgba(40,36,30,.86);color:#fff;font-size:13px;line-height:1.5;opacity:0;transform:translateY(6px);transition:opacity .3s,transform .3s;pointer-events:none}#journey-stone.on{opacity:1;transform:none;pointer-events:auto}#journey-stone button{margin:4px 4px 0 0;padding:3px 10px;border:0;border-radius:8px;background:#7a6a55;color:#fff;font:inherit;cursor:pointer}#journey-stone button[disabled]{opacity:.5;cursor:default}';
+  D.head?.appendChild?.(stcss); D.body?.appendChild?.(stBox);
+  const ST_CAP = 7 * ST_MAX + 2;
+  let stOk = false, stCity = null, stSig = '', stMsg = null, stMsgT = 0, stMesh = null, stRaf = 0, stDir = [0, 1], stPrev = null, stDrawSig = '', stFall = null;
+  const stRafF = f => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(f) : setTimeout(() => f(Date.now()), 16));
+  stBox.addEventListener?.('click', e => { const b = e?.target?.closest?.('[data-stone]') || (e?.target?.dataset?.stone ? e.target : null); if (b) stoneAct(b.dataset?.stone); });
+  function stStop() { if (stRaf) globalThis.cancelAnimationFrame?.(stRaf); stRaf = 0; }
+  function stDrop() {
+    stStop();
+    if (!stMesh) return;
+    G?.scene?.remove?.(stMesh); stMesh.geometry?.dispose?.(); stMesh.material?.dispose?.(); stMesh.dispose?.(); stMesh = null; stDrawSig = '';
+  }
+  // 그릴 것: 가까운 탑 + 쌓는 탑 + 흔들리는 돌 + 떨어지는 돌(FALL_S 초)
+  function stDraw(now = Date.now(), force = false) {
+    const T = G?.THREE, p = G?.st?.pos; if (!T || !G?.scene || !p) return;
+    const towers = stones.near(p.x, p.z, 300).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, 6), b = stones.build;
+    if (stFall && (now - stFall.t) / 1000 > ST_FALL_S) stFall = null;
+    const moving = !!b || !!stFall, sig = towers.map(t => t.t).join(',') + '|' + (moving ? 1 : 0);
+    if (!towers.length && !moving) { stDrop(); return; }
+    if (!force && sig === stDrawSig && !moving) return;
+    stDrawSig = sig;
+    if (!stMesh) {
+      stMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ color: 0xffffff, roughness: .9, flatShading: true }), ST_CAP);
+      stMesh.name = 'journey-stone'; stMesh.frustumCulled = false; G.scene.add(stMesh);
+    }
+    const o = stDraw.o || (stDraw.o = { o: new T.Object3D(), c: new T.Color() });
+    let i = 0;
+    const put = (x, y, z, r, yaw, k) => {
+      o.o.position.set(x, y, z); o.o.rotation.set(0, yaw, 0); o.o.scale.set(r * 1.1, r * ST_FLAT, r); o.o.updateMatrix(); stMesh.setMatrixAt(i, o.o.matrix); stMesh.setColorAt(i, o.c.setHex(STONE_COL[k % STONE_COL.length])); i++;
+    };
+    // 탑 하나: 돌마다 아래 돌 높이를 쌓아 올림. 돌려줌 맨 위 돌 윗면 높이
+    const tower = (t, s) => {
+      const gy = G.heightAt?.(t.x, t.z) ?? 0; let y = gy;
+      s.forEach(([dx, dz, r, yaw], k) => { put(t.x + dx, y + r * ST_FLAT, t.z + dz, r, yaw, k); y += r * 2 * ST_FLAT; });
+      return y;
+    };
+    for (const t of towers) tower(t, t.s);
+    if (b) {
+      const top = tower(b, b.s), k = b.s.length, [dx, dz] = stSwayAt(b, now), below = b.s[k - 1], r = stRadiusOf(k);
+      put(b.x + below[0] + dx, top + r * ST_FLAT, b.z + below[1] + dz, r, now / 4000, k);
+    }
+    if (stFall) {
+      // 탑 위에서 흔들리던 쪽으로 미끄러져 땅으로 떨어짐
+      const f = stFall, u = (now - f.t) / 1000, len = Math.hypot(f.ax, f.az) || 1, out = f.dir * (.6 + 1.5 * u), gy = G.heightAt?.(f.x, f.z) ?? 0;
+      const y = Math.max(gy + f.r * ST_FLAT, f.y - 4.9 * u * u);
+      put(f.x + f.dx + f.ax / len * out, y, f.z + f.dz + f.az / len * out, f.r, u * 6, f.k);
+    }
+    stMesh.count = i; stMesh.instanceMatrix.needsUpdate = true; if (stMesh.instanceColor) stMesh.instanceColor.needsUpdate = true;
+  }
+  function stLoop() {
+    if (stRaf) return;
+    const loop = () => { stRaf = 0; if (!stones.build && !stFall) return; stDraw(Date.now(), true); if (stones.build || stFall) stRaf = stRafF(loop); };
+    stRaf = stRafF(loop);
+  }
+  // 탑이 끝났을 때(다 쌓음,떨어짐,두고 옴): 메시지, 처음이면 +XP
+  function stEnded(ev, now, head) {
+    if (ev?.kept) {
+      stMsg = `<b>${head}</b><div><small>돌탑 키 ${ev.h}cm, 돌 ${ev.n}개</small></div>` + (ev.rec ? '<div><small>이 도시 가장 높은 돌탑</small></div>' : '');
+      if (ev.first) { toast?.(`🪨 ${stCity?.name || CITY_NAME[ev.tower.city] || ev.tower.city} 첫 돌탑: 돌 ${ev.n}개 +${STONE_XP} XP`); try { reward?.(STONE_XP, 0); } catch {} }
+      save();
+    } else stMsg = `<b>${head}</b><div><small>돌 ${ST_MIN}개는 쌓아야 탑이 남아요</small></div>`;
+    stMsgT = now + 5000;
+  }
+  function stBoxDraw(now) {
+    const b = stones.build;
+    let html = '';
+    if (b) {
+      const n = b.s.length;
+      html = `<b>🪨 돌탑 쌓는 중: 돌 ${n}개</b><div><small>흔들리는 돌이 가운데 올 때 올리세요</small></div>`
+        + (stMsg && now < stMsgT ? `<div>${stMsg}</div>` : '')
+        + `<button type="button" data-stone="drop">🪨 올리기</button><button type="button" data-stone="finish"${n >= ST_MIN ? '' : ' disabled'}>다 쌓았어요</button><button type="button" data-stone="stop">그만두기</button>`;
+    } else if (stMsg && now < stMsgT) html = stMsg;
+    else if (stOk) html = `<b>🪨 돌탑 쌓기</b><div><small>납작한 돌을 하나씩 올려 탑을 쌓아 보세요</small></div><button type="button" data-stone="start">🪨 쌓기 시작</button>`;
+    if (html !== stSig) { stSig = html; stBox.innerHTML = html; }
+    stBox.classList[html ? 'add' : 'remove']('on');
+  }
+  function checkStone(x, z, now = Date.now()) {
+    const st = G?.st; let rd = null; try { rd = trafficNow()?.riding || null; } catch {}
+    const onFoot = !!st && (st.mode === 'walk' || st.mode === 'run') && !rd && toastLevel !== 'off';
+    const c = onFoot ? core.cityAt(x, z) : null;
+    let cv = 0; try { cv = G?.coverAt?.(x, z) ?? 0; } catch {}
+    stCity = c; stOk = !!c && STONE_COVER.has(cv) && ctOk(x, z)(x, z);
+    if (stPrev) { const dx = x - stPrev[0], dz = z - stPrev[1], d = Math.hypot(dx, dz); if (d > .3 && d < 15) stDir = [dx / d, dz / d]; }
+    stPrev = [x, z];
+    const b = stones.build;
+    if (b && (!onFoot || !c || c.id !== b.city || Math.hypot(x - b.x, z - b.z) > ST_NEAR * 2)) {
+      const ev = stones.finish(now); stStop();
+      stEnded(ev, now, ev?.kept ? '🪨 쌓던 돌탑을 두고 왔어요' : '🪨 쌓던 돌을 두고 왔어요');
+    }
+    stDraw(now);
+    stBoxDraw(now);
+    return stOk;
+  }
+  function stoneAct(act, now = Date.now()) {
+    const p = G?.st?.pos; if (!p) return null;
+    let ev = null;
+    if (act === 'start') {
+      if (!stOk || stones.build) return null;
+      // 바닥 돌 자리: 발 앞 1.2 m
+      ev = stones.start(stCity.id, p.x + stDir[0] * 1.2, p.z + stDir[1] * 1.2, now); stMsg = null; stFall = null; stLoop();
+    } else if (act === 'stop') { ev = stones.cancel(); stMsg = null; stStop(); }
+    else if (act === 'finish') {
+      const b = stones.build; if (!b || b.s.length < ST_MIN) return null;
+      ev = stones.finish(now); stStop(); stEnded(ev, now, '🪨 돌탑 완성!');
+    } else if (act === 'drop') {
+      const b = stones.build; if (!b) return null;
+      const k = b.s.length, top = (G.heightAt?.(b.x, b.z) ?? 0) + b.s.reduce((a, s) => a + s[2] * 2 * ST_FLAT, 0), [ax, az] = stSwayAt(b, now);
+      ev = stones.drop(now);
+      if (ev?.type === 'on') { stMsg = null; stLoop(); }
+      else if (ev?.type === 'fell') {
+        stFall = { x: b.x, z: b.z, dx: b.s[k - 1][0] + ax, dz: b.s[k - 1][1] + az, ax, az, dir: 1, r: ev.fell.r, y: top + ev.fell.r * ST_FLAT, t: now, k };
+        stEnded(ev, now, '🪨 돌이 굴러떨어졌어요'); stLoop();
+      } else if (ev?.type === 'done') { stStop(); stEnded(ev, now, '🪨 돌탑 완성!'); }
+    }
+    stDraw(now, true); stBoxDraw(now);
+    return ev;
+  }
+  function stoneCard() {
+    const C = stones.saved.cities, K = Object.keys(C);
+    return {
+      got: K.length >= 6, title: `${K.length >= 6 ? '🏆' : '🪨'} 돌탑 (도시 ${K.length}곳)`,
+      desc: (K.length ? K.map(k => `<span>${CITY_NAME[k] || k}</span> <small>돌 ${C[k].n}개</small>`).join(SEP) + '<br>' : '')
+        + `<small><span>지방 도시 숲이나 공원, 바위 땅에서 흔들리는 돌을 하나씩 올려요</span> <span>(돌 ${ST_MIN}개부터 탑이 남아요)</span></small>`,
+    };
+  }
   // 퀘스트 창 '전국 도시' 탭: 교통 패스 카드(6칸, 받은 칸에 노선 번호)
   function passCard() {
     const p = pass.progress();
@@ -1823,10 +1955,10 @@ body.ui-z #city-cine .cc-box{scale:var(--uiz);transform-origin:50% 100%}
   // 0.5 s 폴: 검사마다 따로 감쌈. 하나가 던지면(예: window.__game 게터를 함수로 부르던 일) 그 뒤 검사가 다 멈추고 아무 말이 없었음.
   // 이제 그 검사만 건너뛰고 콘솔에 한 번 경고(gpu-a uishot 이 콘솔 경고를 기록)
   const pollWarned = new Set(), guard = (k, f) => (x, z) => { try { return f(x, z); } catch (e) { if (!pollWarned.has(k)) { pollWarned.add(k); console.warn('[journey] ' + k + ' failed', e); } } };
-  const pollChecks = { checkFire, checkSnow, checkPicnic, checkBusk, checkFish, checkKite, checkPigeons, checkJegi, checkErrand, checkCats, checkSkip, checkFinds, checkBus, checkMail, checkWx, checkBites, checkReview, checkHero, checkScene, checkTaste, checkHaggle, checkWeek, checkLegend, checkRadio, checkRail, checkSun, checkPhoto, checkPost, checkSeason, checkMetro, checkTrip, checkMarket, checkNight, checkTour, checkView, checkFest, checkFestStalls, checkFestPins, checkStars, checkShelf, checkPass };
+  const pollChecks = { checkStone, checkFire, checkSnow, checkPicnic, checkBusk, checkFish, checkKite, checkPigeons, checkJegi, checkErrand, checkCats, checkSkip, checkFinds, checkBus, checkMail, checkWx, checkBites, checkReview, checkHero, checkScene, checkTaste, checkHaggle, checkWeek, checkLegend, checkRadio, checkRail, checkSun, checkPhoto, checkPost, checkSeason, checkMetro, checkTrip, checkMarket, checkNight, checkTour, checkView, checkFest, checkFestStalls, checkFestPins, checkStars, checkShelf, checkPass };
   const safe = Object.fromEntries(Object.entries(pollChecks).map(([k, f]) => [k, guard(k, amb(f))]));
   // 아래 이름들은 감싼 것(safe)으로 가림
-  if (G?.st?.pos) { const iv = setInterval(() => { safe.checkShelf(); safe.checkScene(G.st.pos.x, G.st.pos.z); safe.checkHero(G.st.pos.x, G.st.pos.z); safe.checkReview(); safe.checkBites(G.st.pos.x, G.st.pos.z); safe.checkWx(G.st.pos.x, G.st.pos.z); safe.checkMail(G.st.pos.x, G.st.pos.z); safe.checkTaste(G.st.pos.x, G.st.pos.z); safe.checkHaggle(G.st.pos.x, G.st.pos.z); safe.checkBus(G.st.pos.x, G.st.pos.z); safe.checkLegend(G.st.pos.x, G.st.pos.z); safe.checkFinds(G.st.pos.x, G.st.pos.z); safe.checkWeek(G.st.pos.x, G.st.pos.z); safe.checkFestStalls(G.st.pos.x, G.st.pos.z); safe.checkStars(); safe.checkFestPins(G.st.pos.x, G.st.pos.z); safe.checkSkip(G.st.pos.x, G.st.pos.z); safe.checkCats(G.st.pos.x, G.st.pos.z); safe.checkErrand(G.st.pos.x, G.st.pos.z); safe.checkJegi(G.st.pos.x, G.st.pos.z); safe.checkPigeons(G.st.pos.x, G.st.pos.z); safe.checkKite(G.st.pos.x, G.st.pos.z); safe.checkFish(G.st.pos.x, G.st.pos.z); safe.checkBusk(G.st.pos.x, G.st.pos.z); safe.checkPicnic(G.st.pos.x, G.st.pos.z); safe.checkSnow(G.st.pos.x, G.st.pos.z); safe.checkFire(G.st.pos.x, G.st.pos.z); const p = G.st.pos, { checkRadio, checkRail, checkSun, checkPhoto, checkPost, checkSeason, checkMetro, checkTrip, checkMarket, checkNight, checkBites, checkTour, checkView, checkFest, checkPass } = safe; checkRadio(p.x, p.z); checkRail(p.x, p.z); checkSun(p.x, p.z); checkPhoto(p.x, p.z); checkPost(p.x, p.z); checkSeason(p.x, p.z); checkMetro(p.x, p.z); checkTrip(p.x, p.z); checkTour(p.x, p.z); checkMarket(p.x, p.z); checkNight(p.x, p.z); checkView(p.x, p.z); checkFest(p.x, p.z); checkPass(p.x, p.z); }, 500); iv.unref?.(); }
+  if (G?.st?.pos) { const iv = setInterval(() => { safe.checkShelf(); safe.checkScene(G.st.pos.x, G.st.pos.z); safe.checkHero(G.st.pos.x, G.st.pos.z); safe.checkReview(); safe.checkBites(G.st.pos.x, G.st.pos.z); safe.checkWx(G.st.pos.x, G.st.pos.z); safe.checkMail(G.st.pos.x, G.st.pos.z); safe.checkTaste(G.st.pos.x, G.st.pos.z); safe.checkHaggle(G.st.pos.x, G.st.pos.z); safe.checkBus(G.st.pos.x, G.st.pos.z); safe.checkLegend(G.st.pos.x, G.st.pos.z); safe.checkFinds(G.st.pos.x, G.st.pos.z); safe.checkWeek(G.st.pos.x, G.st.pos.z); safe.checkFestStalls(G.st.pos.x, G.st.pos.z); safe.checkStars(); safe.checkFestPins(G.st.pos.x, G.st.pos.z); safe.checkSkip(G.st.pos.x, G.st.pos.z); safe.checkCats(G.st.pos.x, G.st.pos.z); safe.checkErrand(G.st.pos.x, G.st.pos.z); safe.checkJegi(G.st.pos.x, G.st.pos.z); safe.checkPigeons(G.st.pos.x, G.st.pos.z); safe.checkKite(G.st.pos.x, G.st.pos.z); safe.checkFish(G.st.pos.x, G.st.pos.z); safe.checkBusk(G.st.pos.x, G.st.pos.z); safe.checkPicnic(G.st.pos.x, G.st.pos.z); safe.checkSnow(G.st.pos.x, G.st.pos.z); safe.checkFire(G.st.pos.x, G.st.pos.z); safe.checkStone(G.st.pos.x, G.st.pos.z); const p = G.st.pos, { checkRadio, checkRail, checkSun, checkPhoto, checkPost, checkSeason, checkMetro, checkTrip, checkMarket, checkNight, checkBites, checkTour, checkView, checkFest, checkPass } = safe; checkRadio(p.x, p.z); checkRail(p.x, p.z); checkSun(p.x, p.z); checkPhoto(p.x, p.z); checkPost(p.x, p.z); checkSeason(p.x, p.z); checkMetro(p.x, p.z); checkTrip(p.x, p.z); checkTour(p.x, p.z); checkMarket(p.x, p.z); checkNight(p.x, p.z); checkView(p.x, p.z); checkFest(p.x, p.z); checkPass(p.x, p.z); }, 500); iv.unref?.(); }
   let hideT = 0, lastX = 0, lastZ = 0, markD = null, prevD = null, hintV = null;
   // 지도 목적지(G.map.dest, 미니맵 가장자리 방향 점, 차에서 Z 자동 주행)를 다음 미발견 지점에 빌려 씀. 다른 모듈처럼 앞 목적지를 기억했다 돌려줌
   const map = () => G?.map;
@@ -2973,7 +3105,7 @@ body.photo-mode #view-hint{display:none}`;
     };
   }
   const guide = () => buildGuide(guideFacts()).map(g => ({ ...g, desc: sectionHtml(g) }));
-  const api = { checkFire, fireCard, get fire() { return fire; }, checkSnow, snowAct, snowCard, get snow() { return snow; }, checkPicnic, picnicCard, get picnic() { return picnic; }, checkBusk, buskClap, buskCard, get busk() { return busk; }, checkFish, fishNow, fishReel, fishCard, get fishing() { return fishing; }, checkKite, kiteNow, kiteLand, kiteCard, get kite() { return kite; }, checkPigeons, pigeonCard, get pigeons() { return pigeons; }, checkJegi, jegiNow, jegiCard, get jegi() { return jegi; }, checkErrand, errandNow, errandCard, get errands() { return errands; }, checkCats, catsCard, get cats() { return cats; }, checkSkip, skipNow, skipCard, get skip() { return skip; }, checkFinds, findsCard, get finds() { return finds; }, checkBus, get busRide() { return busRide; }, songBreak, get trivia() { return trivia; }, get wx() { return wxm; }, checkWx, wxCard, get bites() { return bites; }, get bitesTrail() { return bTrail; }, checkBites, bitesCard, drawBitesTrail, journeyReview, reviewCard, checkReview, get railLog() { return railLog; }, get heroes() { return heroes; }, checkHero, heroTalk, heroCard, get haggle() { return haggle; }, haggleNow, checkHaggle, get shelf() { return shelf; }, shelfCard, checkShelf, hopper, hopperCard, hopTrip, get stargaze() { return stargaze; }, checkStars, get nightSky() { return nightSky; }, cine, cineArrive, mapView, todayCard, todayState, scenic, album, checkScene, frameScene, albumCard, tasting, checkTaste, tasteNow, tasteCard, guide, guideFacts, tick: amb(tick), get toastLevel() { return toastLevel; }, setToastLevel, toastCard, exportCode, importCode, openImport, closeImport, saveCard, weekly, checkWeek, weekCard, legends, checkLegend, legendCard, checkRadio, radioState, get radioLast() { return radioLast; }, sun, checkSun, sunCard, metro, checkMetro, metroCard, achieveCard, achieveCats, achieveCands, cards, foodCards, foodSummary, railCards, railSummary, checkRail, rail, photoCards, checkPhoto, photo, checkSeason, season, checkTrip, trips, checkMarket, marketCard, market, night, checkNight, checkPost, makePostcard, tour, tourCard, startTour, stopTour, checkTour, get nightStalls() { return nStalls; }, dropNight, souv, souvenirCard, fest, checkFest, festCard, checkFestStalls, checkFestPins, get festStalls() { return fStalls; }, get festPins() { return festPins; }, dropFestStalls, pass, checkPass, passCard, qz, qlog, view, checkView, viewCard, openQuiz, answer, closeQuiz, queueQuiz, quizCard, get quiz() { return quiz; }, festFor, get deco() { return deco; }, dropDeco, get stalls() { return stalls; }, dropStalls, journeySummary, summaryCard, shareText, copyShare, mark, unmark, core, hint: () => hintV, get current() { return core.current; }, summary: () => ({ cities: core.stampCount(), complete: core.completeCount(), total: core.cities.length }) };
+  const api = { checkStone, stoneAct, stoneCard, get stones() { return stones; }, checkFire, fireCard, get fire() { return fire; }, checkSnow, snowAct, snowCard, get snow() { return snow; }, checkPicnic, picnicCard, get picnic() { return picnic; }, checkBusk, buskClap, buskCard, get busk() { return busk; }, checkFish, fishNow, fishReel, fishCard, get fishing() { return fishing; }, checkKite, kiteNow, kiteLand, kiteCard, get kite() { return kite; }, checkPigeons, pigeonCard, get pigeons() { return pigeons; }, checkJegi, jegiNow, jegiCard, get jegi() { return jegi; }, checkErrand, errandNow, errandCard, get errands() { return errands; }, checkCats, catsCard, get cats() { return cats; }, checkSkip, skipNow, skipCard, get skip() { return skip; }, checkFinds, findsCard, get finds() { return finds; }, checkBus, get busRide() { return busRide; }, songBreak, get trivia() { return trivia; }, get wx() { return wxm; }, checkWx, wxCard, get bites() { return bites; }, get bitesTrail() { return bTrail; }, checkBites, bitesCard, drawBitesTrail, journeyReview, reviewCard, checkReview, get railLog() { return railLog; }, get heroes() { return heroes; }, checkHero, heroTalk, heroCard, get haggle() { return haggle; }, haggleNow, checkHaggle, get shelf() { return shelf; }, shelfCard, checkShelf, hopper, hopperCard, hopTrip, get stargaze() { return stargaze; }, checkStars, get nightSky() { return nightSky; }, cine, cineArrive, mapView, todayCard, todayState, scenic, album, checkScene, frameScene, albumCard, tasting, checkTaste, tasteNow, tasteCard, guide, guideFacts, tick: amb(tick), get toastLevel() { return toastLevel; }, setToastLevel, toastCard, exportCode, importCode, openImport, closeImport, saveCard, weekly, checkWeek, weekCard, legends, checkLegend, legendCard, checkRadio, radioState, get radioLast() { return radioLast; }, sun, checkSun, sunCard, metro, checkMetro, metroCard, achieveCard, achieveCats, achieveCands, cards, foodCards, foodSummary, railCards, railSummary, checkRail, rail, photoCards, checkPhoto, photo, checkSeason, season, checkTrip, trips, checkMarket, marketCard, market, night, checkNight, checkPost, makePostcard, tour, tourCard, startTour, stopTour, checkTour, get nightStalls() { return nStalls; }, dropNight, souv, souvenirCard, fest, checkFest, festCard, checkFestStalls, checkFestPins, get festStalls() { return fStalls; }, get festPins() { return festPins; }, dropFestStalls, pass, checkPass, passCard, qz, qlog, view, checkView, viewCard, openQuiz, answer, closeQuiz, queueQuiz, quizCard, get quiz() { return quiz; }, festFor, get deco() { return deco; }, dropDeco, get stalls() { return stalls; }, dropStalls, journeySummary, summaryCard, shareText, copyShare, mark, unmark, core, hint: () => hintV, get current() { return core.current; }, summary: () => ({ cities: core.stampCount(), complete: core.completeCount(), total: core.cities.length }) };
   // 친구 엽서(friend-mail.js): 게임 주마다 한 번, 게임을 90초 한 뒤 다른 광역시의 지어낸 친구가 명소 하나를 권하는 짧은 알림.
   // 0.5 s 폴에서 확인(저절로 뜨는 알림이라 알림 설정을 따름: '조용히','끔'이면 숨고 J 카드에만). 명소로 가기는 J 카드 버튼(순간이동)
   function checkMail(x, z, now = Date.now()) {
