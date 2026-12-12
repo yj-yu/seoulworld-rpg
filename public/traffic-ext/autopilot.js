@@ -577,7 +577,10 @@ export function createAutopilot(X) {
       if (mobil(tOff, c.pos.x, c.pos.z, fx, fz, spd, sp, lim(e), true)) AP.lane = step;
     }
     // --- 조향: pure pursuit, 앞을 볼 거리는 속도에 비례
-    const Ld = max(e.al ? 4 : 6, min(28, 4.5 + spd * 0.55));
+    // 고정 장애물을 피해 여러 차로를 가로지를 때는 저속에서도 조향 여유가 필요하다.
+    // 차가 아직 원래 차로에 있으면 옆 차로로 옮길 조향을 일찍 시작한다.
+    const dodge = AP.ov?.st && abs(AP.cte) > 3 && AP.s < AP.ov.s;
+    const Ld = dodge ? max(3.5, min(28, 2 + spd * .72)) : max(e.al ? 4 : 6, min(28, 4.5 + spd * 0.55));
     if (!ref(Ld)) return;
     const tx = o6[0], tz = o6[1];
     const yt = atan2(c.pos.x - tx, c.pos.z - tz) - c.yaw, al = atan2(sin(yt), cos(yt));
