@@ -8,7 +8,7 @@ import { warmHidden } from '../zero-hitch.js';
 
 export { placeStreetlights };
 
-const { abs: Mabs, max: Mmax, min: Mmin, hypot: Mhypot, cos: Mcos, sin: Msin, exp: Mexp, PI } = Math;
+const { abs: Mabs, max: Mmax, min: Mmin, hypot: Mhypot, cos: Mcos, sin: Msin, exp: Mexp, floor: Mfloor, PI } = Math;
 const TOD_GLOW = { sunset: 0.6, night: 1 }, TEE_ARM = 0.5; // T 자형 한쪽 팔 길이 = 도로용 팔 길이 × TEE_ARM
 const POOL_EDGE = Array.from({ length: 8 }, (_, i) => [Mcos(i * PI / 4), Msin(i * PI / 4)]);
 
@@ -82,6 +82,36 @@ export function createTiltPool({ streamer, heightAt, coverAt }) {
     }
     return m.compose(pos, q, scl.set(rx, 1, rz));
   };
+}
+
+// [BLDG-B] Light pools add up (additive blending): two lamps facing each other across a narrow road put two pools of the same size
+// almost on top of each other, and that road reads twice as bright, blown out white (gpu-a 1213-t Daegu 3, Beomeo-dong 35.8605,128.6280:
+// a c1 road 8 m wide, heads 5.4 m apart, pools 20 m by 30 m). poolOverlapDims gives each pool a brightness factor 1 / (1 + k), k the
+// share of its light (the pool shader falloff, sampled on a 5 x 5 grid) that the other pools already put there, so a stack of pools
+// sums to about one pool, and pools that do not overlap (along the road, or across a wide road) keep 1.
+// pools: [{ x, z, yaw, rx, rz }] (centre, plane yaw, half sizes in m); returns a Float32Array of factors (at least POOL_DIM_MIN)
+export const POOL_DIM_MIN = 0.4;
+const poolFall = r2 => (r2 >= 1 ? 0 : (1 - r2) ** 2.2 * (0.28 + 0.72 / (1 + 7.5 * r2)));
+export function poolOverlapDims(pools) {
+  const n = pools.length, out = new Float32Array(n).fill(1), G = 32, grid = new Map();
+  pools.forEach((p, i) => { const k = Mfloor(p.x / G) * 65536 + Mfloor(p.z / G); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+  // local plane axes (the pool plane turned by yaw about +y): u = (cos, -sin), v = (sin, cos)
+  const loc = (p, x, z) => { const c = Mcos(p.yaw), s = Msin(p.yaw), dx = x - p.x, dz = z - p.z; return ((dx * c - dz * s) / p.rx) ** 2 + ((dx * s + dz * c) / p.rz) ** 2; };
+  for (let i = 0; i < n; i++) {
+    const p = pools[i], R = Mmax(p.rx, p.rz), nb = [];
+    for (let gx = Mfloor((p.x - R - 24) / G); gx <= Mfloor((p.x + R + 24) / G); gx++) for (let gz = Mfloor((p.z - R - 24) / G); gz <= Mfloor((p.z + R + 24) / G); gz++)
+      for (const j of grid.get(gx * 65536 + gz) || []) if (j !== i && Mhypot(pools[j].x - p.x, pools[j].z - p.z) < R + Mmax(pools[j].rx, pools[j].rz)) nb.push(pools[j]);
+    if (!nb.length) continue;
+    const c = Mcos(p.yaw), s = Msin(p.yaw);
+    let own = 0, other = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      const u = a * 0.4, v = b * 0.4, f = poolFall(u * u + v * v); if (!f) continue;
+      const x = p.x + u * p.rx * c + v * p.rz * s, z = p.z - u * p.rx * s + v * p.rz * c;
+      own += f * f; for (const q of nb) other += f * poolFall(loc(q, x, z));
+    }
+    out[i] = Mmax(POOL_DIM_MIN, 1 / (1 + other / own));
+  }
+  return out;
 }
 
 export function stepTodGlow(uGlow, tod, dt) {
@@ -159,7 +189,8 @@ export function createStreetlights({ scene, manifest, heightAt, coverAt, streame
   }
   function apply(lamps, x, z) {
     let poolCount = 0, poleCount = 0, teeCount = 0;
-    lamps.forEach(p => {
+    const od = poolOverlapDims(lamps.map(p => { const [rx, rz] = TM.pool?.[p.c] || [7.5, 10], k = p.tee ? p.pool || 1 : 1; return p.tee ? { x: p.x, z: p.z, yaw: p.yaw, rx: rx * k, rz: rz * k } : { x: p.hx, z: p.hz, yaw: p.yaw, rx, rz }; }));
+    lamps.forEach((p, li) => {
       matrix.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z);
       if (p.tee && teeCount < TEE_MAX) teeMesh().setMatrixAt(teeCount++, matrix); else poles.setMatrixAt(poleCount++, matrix);
       const [rx, rz, lift] = TM.pool?.[p.c] || [7.5, 10, 0.29];
@@ -168,7 +199,8 @@ export function createStreetlights({ scene, manifest, heightAt, coverAt, streame
       // 광장 가장자리처럼 둘레 지형이 오르내리는 곳은 큰 웅덩이가 지형에서 뜨므로, 맞을 때까지 줄여 본다.
       if (p.tee) for (const k of [1, .88, .75, .62, .5, .32]) { if ((pm = tiltPool(p.x, p.z, p.yaw, 2.5, lift, rx * (p.pool || 1) * k, rz * (p.pool || 1) * k, POOL_EDGE, 0.45))) break; }
       else pm = tiltPool(p.hx, p.hz, p.yaw, 2.5, lift, rx, rz, POOL_EDGE, 0.16);
-      if (pm && p.dim) { const e = pm.elements; e[4] *= p.dim; e[5] *= p.dim; e[6] *= p.dim; }
+      const dm = (p.dim || 1) * od[li];
+      if (pm && dm !== 1) { const e = pm.elements; e[4] *= dm; e[5] *= dm; e[6] *= dm; }
       if (pm && poolCount < maxCount) pools.setMatrixAt(poolCount++, pm);
     });
     poles.count = poleCount; placedLamps = lamps; version++; pools.count = poolCount;

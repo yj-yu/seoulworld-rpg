@@ -544,9 +544,17 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
         const r = f.rings[0], [wx, wz] = toXZ(t2la(my + r[1] / f.extent, 14), t2lo(mx + r[0] / f.extent, 14));
         p0.push([Mr(wx * 10) * .1, Mr(wz * 10) * .1, poiCat(P.class, P[K[16]]), nm, P.class === 'place_of_worship' && P[K[16]] === 'christian']);
       }
+      // [BLDG-B] road names for the regional signal plates: OSM name:ko (else name) and name:en of each way (OpenMapTiles layer
+      // transportation_name, ODbL), only names with Hangul; c: class as the plate picker ranks it (1 motorway to primary, 2 secondary,
+      // 3 tertiary, 4 other). Indexed on first use by roadNamesAt below
+      const n0 = [], NC = { motorway: 1, trunk: 1, primary: 1, secondary: 2, tertiary: 3 };
+      for (const f of rd('transportation_name')) {
+        const P = f.props, ko = f.type === 2 && (P[K[15]] || P.name); if (!ko || !/[\uac00-\ud7a3]/.test(ko)) continue;
+        for (const r of f.rings) { const pr = proj(r, f.extent, 0); if (pr) n0.push({ ko, en: P['name:en'] || P.name_en || '', c: NC[P.class] || 4, pts: pr.pts }); }
+      }
       const tx0 = (t2lo(mx, 14) - O.lon) * O.kx, tx1 = (t2lo(mx + 1, 14) - O.lon) * O.kx;
       const tz0 = -(t2la(my, 14) - O.lat) * O.kz, tz1 = -(t2la(my + 1, 14) - O.lat) * O.kz;
-      return lruS(mvtC, `${mx}_${my}`, { x0: Mn(tx0, tx1), x1: Mx(tx0, tx1), z0: Mn(tz0, tz1), z1: Mx(tz0, tz1), r: r0, b: b0, w: w0, ww: ww0, z: z0, p: p0 }, 56);
+      return lruS(mvtC, `${mx}_${my}`, { x0: Mn(tx0, tx1), x1: Mx(tx0, tx1), z0: Mn(tz0, tz1), z1: Mx(tz0, tz1), r: r0, b: b0, w: w0, ww: ww0, z: z0, p: p0, n: n0 }, 56);
     } catch (e) { if (e?.name === 'AbortError') throw e; return null; }
   });
   const mvtBox = (x0, z0, x1, z1, sig) => Promise.all(tileLoop(x0, z0, x1, z1, 14, (mx, my) => getMvt(mx, my, sig))).then(a => a.filter(Boolean));
@@ -1024,6 +1032,27 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
     return encodeChunk(tx, tz, [...ch.buildings, ...blds], ch.roads);
   };
 
+  // [BLDG-B] roadNamesAt(x, z): the OSM road names of the loaded z14 vector tile under (x, z), in the form src/traffic/road-names.js
+  // pickRoadName takes ({ names: [[ko, en, class]], segs: [ax, az, bx, bz, name, -1] (no address numbers), grid of 64 m cells, skip });
+  // null while that tile is not loaded (the regional chunks fetch it before they are built). Built once per tile
+  const RN_CELL = 64;
+  function roadNamesAt(x, z) {
+    const [la, lo] = toLL(x, z), m = mvtC.get(`${Mf(l2x(lo, 14))}_${Mf(l2y(la, 14))}`);
+    if (!m?.n) return null;
+    if (m.rn) return m.rn;
+    const names = [], ix = new Map(), segs = [], grid = new Map();
+    for (const { ko, en, c, pts } of m.n) {
+      const k = ko + '|' + en; let id = ix.get(k);
+      if (id === undefined) { ix.set(k, id = names.length); names.push([ko, en, c]); }
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const ax = pts[i], az = pts[i + 1], bx = pts[i + 2], bz = pts[i + 3]; if (Mh(bx - ax, bz - az) <= .5) continue;
+        const si = segs.length / 6; segs.push(ax, az, bx, bz, id, -1);
+        for (let gx = Mf(Mn(ax, bx) / RN_CELL); gx <= Mf(Mx(ax, bx) / RN_CELL); gx++) for (let gz = Mf(Mn(az, bz) / RN_CELL); gz <= Mf(Mx(az, bz) / RN_CELL); gz++) { const g = gx * 65536 + gz; (grid.get(g) || grid.set(g, []).get(g)).push(si); }
+      }
+    }
+    return (m.rn = { names, numbers: false, segs: new Float32Array(segs), grid, skip: null });
+  }
+
   function detectRegion(lat, lon) {
     if (!regXZ.length) return null;
     const [x, z] = toXZ(lat, lon); let best = null, bd = 1e9, nearP = null, pd = 18e3;
@@ -1039,6 +1068,7 @@ export function createKoreaStreamer({ scene, manifest, assetUrl, seoulOv, seoulT
     setGroundFill: hex => { gHex = hex; horizon?.mat?.emissive.setHex(hex); },
     buildTerrain, buildChunk, patchChunk, detectRegion,
     getLakeData: (tx, tz) => lruG(lakeC, `${tx},${tz}`) || null,
+    roadNamesAt,
     hasLakeEntry: (tx, tz) => lakeC.has(`${tx},${tz}`),
   };
 }

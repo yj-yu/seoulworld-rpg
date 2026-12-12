@@ -14,6 +14,7 @@ import { assetUrl, pointInPoly, fmt, segProj } from '../streamer.js';
 import { loadTransitPoints, TRANSIT_KIND } from '../transit-points.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseRoadNames, pickRoadName, signNumbers } from './road-names.js';
+import { CHUNK_SIZE } from '../chunk-format.js';
 import { wanted, honk, siren, lifeText } from './street-life.js';
 import { createBreakables } from './breakables.js';
 import { FleetSpecs } from '../fleet/specs.js';
@@ -437,7 +438,13 @@ function sampleEdgeAt(e, motion, out) {
 //  17.0..19.5s: Yellow + Ped Red
 //  19.5..21.0s: All-Red Safety Clearance
 const _phaseScratch = { veh: 1, ped: 0 };
+// [BLDG-B] phaseFlash: after each signalPhaseState call, 1 while the walk light is in a flashing stretch (green and off every .25 s),
+// whichever half of the flash it is in (ped alone cannot tell a green flash from a steady walk light); 0 otherwise. Flashing stretches
+// last 2.5 s or more. Kept out of `out`, whose { veh, ped } shape the signal tests compare whole.
+let phaseFlash = 0;
+export const signalFlash = () => phaseFlash;
 export function signalPhaseState(L, t, ax, out = _phaseScratch) {
+  phaseFlash = 0;
   const flags = L[6] ?? (SIGNAL_FLAG.LEFT_ARROW | SIGNAL_FLAG.MAJOR_4WAY | SIGNAL_FLAG.PED_LIGHT);
   const hasArrow = (flags & SIGNAL_FLAG.LEFT_ARROW) !== 0;
   const isDiag = (flags & SIGNAL_FLAG.DIAGONAL) !== 0;
@@ -449,6 +456,7 @@ export function signalPhaseState(L, t, ax, out = _phaseScratch) {
     const w = u - 42;
     out.veh = SIGNAL_VEH.RED;
     out.ped = w < 7.5 ? SIGNAL_PED.GREEN : w < 11.5 ? (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF) : SIGNAL_PED.RED;
+    phaseFlash = w >= 7.5 && w < 11.5 ? 1 : 0;
     return out;
   }
 
@@ -463,12 +471,13 @@ export function signalPhaseState(L, t, ax, out = _phaseScratch) {
   if (v < 10.5) {
     out.veh = SIGNAL_VEH.GREEN;
     out.ped = v < 7.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF);
+    phaseFlash = v < 7.0 ? 0 : 1;
   } else if (v < 14.5) {
     if (hasArrow) { out.veh = SIGNAL_VEH.GREEN_LEFT; out.ped = SIGNAL_PED.RED; }
-    else { out.veh = SIGNAL_VEH.GREEN; out.ped = v < 12.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF); }
+    else { out.veh = SIGNAL_VEH.GREEN; out.ped = v < 12.0 ? SIGNAL_PED.GREEN : (blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF); phaseFlash = v < 12.0 ? 0 : 1; }
   } else if (v < 17.0) {
     if (hasArrow) { out.veh = SIGNAL_VEH.RED_LEFT; out.ped = SIGNAL_PED.RED; }
-    else { out.veh = SIGNAL_VEH.GREEN; out.ped = blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF; }
+    else { out.veh = SIGNAL_VEH.GREEN; out.ped = blinkOn ? SIGNAL_PED.GREEN : SIGNAL_PED.BLINK_OFF; phaseFlash = 1; }
   } else if (v < 19.5) {
     out.veh = SIGNAL_VEH.YELLOW;
     out.ped = SIGNAL_PED.RED;
@@ -774,7 +783,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       }).catch(() => rnTiles.delete(k));
     }
   }
-  let rnMore = false;
+  // rnReg: a regional plate took an OSM road name (its cell is drawn by assignRoadCells as the Seoul names are)
+  let rnMore = false, rnReg = false;
   const assignRoadCells = () => {
     const sQ = signTex.userData.q;
     if (!sQ) return;
@@ -803,7 +813,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   lampMesh.instanceColor.needsUpdate = true;
 
   const _candEdges = [], _sampleOut = new Float64Array(6), terrainPair = new Float64Array(4);
-  const headL = new Array(MAX_HEADS), headA = new Uint8Array(MAX_HEADS), headSign = new Uint8Array(MAX_HEADS), headPose = new Float32Array(MAX_HEADS * 4);
+  const headL = new Array(MAX_HEADS), headA = new Uint8Array(MAX_HEADS), headHide = new Uint8Array(MAX_HEADS), headSign = new Uint8Array(MAX_HEADS), headPose = new Float32Array(MAX_HEADS * 4);
   const _sigOut = { veh: 1, ped: 0 }, _probe = { x: 0, z: 0 }, _nearLights = [];
   let simTime = 0, ridingAgent = null, lightRefreshT = 0, lastLightPx = NaN, lastLightPz = NaN, lastLightCommit = -1, lastLightNight = -1, activeHeadCount = 0, realSignalsLoaded = 0;
 
@@ -1629,11 +1639,18 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         const sw = coll?.sidewalkAt?.(mx, mz), my = (sw > -1e8 && Mabs(sw - gh) < 2.2) ? sw : gh;
         const h = activeHeadCount++;
         headL[h] = L; headA[h] = ax;
-        const rn = roadNames ? pickRoadName(rnAt(mx, mz), mx, mz, yaw) : null;
+        // [BLDG-B] outside Seoul (no Seoul chunk here) the plate shows the OSM name of the crossing way (korea-stream roadNamesAt) or
+        // nothing: the fallback below picks the nearest of the 64 Seoul arterials at any distance, and its fixed cell can hold a name
+        // drawn earlier in Seoul (gpu-a 1213-t: Daegu Beomeo showed 남부순환로, Gwangju Sangmu 관악로28길)
+        const reg = !manifest.chunks?.[`${Mfloor(mx / CHUNK_SIZE)},${Mfloor(mz / CHUNK_SIZE)}`];
+        const rn = reg ? pickRoadName(streamer?.korea?.roadNamesAt?.(mx, mz) || null, mx, mz, yaw) : roadNames ? pickRoadName(rnAt(mx, mz), mx, mz, yaw) : null;
+        let hide = false;
         if (rn) {
-          const nums = rnAt(mx, mz).numbers ? signNumbers(rn) : null;
+          const nums = !reg && rnAt(mx, mz).numbers ? signNumbers(rn) : null;
           rnHead[h] = { ko: rn.ko, en: rn.en, nums, key: rn.ko + (nums ? '|' + nums.join('|') : '') };
-          headSign[h] = 255;
+          headSign[h] = 255; if (reg) rnReg = true;
+        } else if (reg) {
+          rnHead[h] = null; headSign[h] = 255; hide = true;
         } else {
           rnHead[h] = null;
           const si = pickRoadSignIdx(mx, mz, yaw, roadSigns);
@@ -1641,7 +1658,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         }
         const p4 = h * 4; headPose[p4] = mx; headPose[p4 + 1] = my; headPose[p4 + 2] = mz; headPose[p4 + 3] = yaw;
         setM(poleMesh, h, mx, my, mz, 0, yaw);
-        signMesh.setMatrixAt(h, _m4);
+        headHide[h] = hide ? 1 : 0;
+        signMesh.setMatrixAt(h, hide ? _plM.makeScale(0, 0, 0) : _m4);
         if (glbSignalReady) lampMesh.setMatrixAt(h, _m4);
         else for (let b = 0, cY = Mcos(yaw), sY = Msin(yaw); b < 3; b++) { const lx = 1.95 + b * 0.4; setM(lampMesh, h * 3 + b, mx + lx * cY - 0.16 * sY, my + 5.45, mz - lx * sY - 0.16 * cY, 0, yaw); }
       }
@@ -1659,7 +1677,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       setM(poleMesh, h, headPose[p4], headPose[p4 + 1], headPose[p4 + 2], 0, headPose[p4 + 3]);
       signMesh.setMatrixAt(i, _plM.multiplyMatrices(_m4, _plT));
     }
-    if (roadNames || plateN) { assignRoadCells(); if (rnMore) lastLightCommit = -3; }
+    if (roadNames || plateN || rnReg) { assignRoadCells(); if (rnMore) lastLightCommit = -3; }
     poleMesh.count = activeHeadCount; signMesh.count = activeHeadCount + plateN; lampMesh.count = glbSignalReady ? activeHeadCount : activeHeadCount * 3;
     poleMesh.instanceMatrix.needsUpdate = lampMesh.instanceMatrix.needsUpdate = signMesh.instanceMatrix.needsUpdate = signCellAttr.needsUpdate = true;
   }
@@ -1821,11 +1839,12 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     for (let k = 0; k < _nearLights.length; k++) { const L = _nearLights[k][1], d = (L[0] - x) ** 2 + (L[1] - z) ** 2; if (d < ((L[7] || 12) + 18) ** 2 && d < bd) { bd = d; best = L; } }
     return best;
   };
-  // [BLDG-B] ahead (s, default 0): the state that many seconds on (the citizens start a crossing only on a steady walk light: walk now,
-  // .25 and .5 s on, public/npc/npc.js)
-  const pedGo = (x, z, dx, dz, ahead = 0) => {
+  // [BLDG-B] ahead (s, default 0): the state that many seconds on; steady: only a steady walk light counts, not a flashing one
+  // (phaseFlash). The citizens start a crossing only on pedGo(.., 0, 1) and pedGo(.., .5, 1): flashing stretches last
+  // 2.5 s or more, so the walk light is then on for all of the next .5 s (public/npc/npc.js, tests/ped-walk-steady.mjs)
+  const pedGo = (x, z, dx, dz, ahead = 0, steady = 0) => {
     const L = pedLight(x, z);
-    return !L || signalPhaseState(L, simTime + ahead, Mabs(dx * L[2] + dz * L[3]) >= 0.65 * Mhypot(dx, dz) ? 0 : 1, _sigOut).ped > 0.9;
+    return !L || signalPhaseState(L, simTime + ahead, Mabs(dx * L[2] + dz * L[3]) >= 0.65 * Mhypot(dx, dz) ? 0 : 1, _sigOut).ped > 0.9 && !(steady && phaseFlash);
   };
   // 빈 택시: 앞 오른쪽 인도에서 손 흔드는 시민을 보면 깜빡이 켜고 연석에 붙여 서고, 그 사람이 걸어와 타면 떠난다.
   function hail(ag, e, sp, dt) {
@@ -2475,7 +2494,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       const heads = [];
       for (let i = 0; i < activeHeadCount; i++) {
         const L = headL[i], ax = headA[i], p4 = i * 4, ph = signalPhaseState(L, simTime, ax, { veh: 1, ped: 0 }), rs = rnHead[i] ? [rnHead[i].ko, rnHead[i].en] : roadSigns[headSign[i]];
-        heads.push({ x: headPose[p4], y: headPose[p4 + 1], z: headPose[p4 + 2], yaw: headPose[p4 + 3], ax, veh: ph.veh, ped: ph.ped, flags: L[6], offset: L[4], cx: L[0], cz: L[1], roadIdx: headSign[i], roadKo: rs?.[0] || '', roadEn: rs?.[1] || '', roadNums: rnHead[i]?.nums || null });
+        heads.push({ x: headPose[p4], y: headPose[p4 + 1], z: headPose[p4 + 2], yaw: headPose[p4 + 3], ax, veh: ph.veh, ped: ph.ped, flags: L[6], offset: L[4], cx: L[0], cz: L[1], roadIdx: headSign[i], roadKo: rs?.[0] || '', roadEn: rs?.[1] || '', roadNums: rnHead[i]?.nums || null, plate: !headHide[i] });
       }
       return { simTime, totalSignals: lights.length, realSignalsLoaded, activeHeads: activeHeadCount, glbSignalReady, heads };
     },
