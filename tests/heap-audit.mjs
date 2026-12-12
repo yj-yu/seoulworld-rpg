@@ -150,7 +150,11 @@ async function run(label, search) {
   };
   const pools = () => st.root.children.filter(o => o.isBatchedMesh || o.isInstancedMesh);
   // 워밍업: 두 지점을 오간 뒤 전부 언로드 → 이때 살아 있는 자원(공유 재질 텍스처, GLB 수목, 셸 풀 페이지, 가로수 전역 풀) = 기준선 L0
-  const FAR = { x: manifest.grid.x0 + 3000, z: manifest.grid.z0 + 3000 }; // 격자 북서 모서리 안쪽(반경 3.5km 청크 0, 한국 전역 스트리머 경계 밖)
+  // 서울 격자 구석도 전국 지도 청크가 생기므로 서쪽 지도 범위 밖으로 이동한다.
+  // 첫 측정 전에 전국 스트리머 초기화를 끝내 지연 로딩을 누수로 세지 않는다.
+  const FAR = { x: manifest.grid.x0 - 500000, z: manifest.grid.z0 };
+  const kr = await st.enableKorea();
+  assert.ok(!kr.inKoreaTile(Math.floor(FAR.x / 1000), Math.floor(FAR.z / 1000)));
   await visit(SPOTS[0]); await visit(SPOTS[1]); await visit(SPOTS[0]); await visit(SPOTS[1]); await settle(FAR);
   const L0 = new Set(live.keys()), pages0 = pools().length, heap0 = heapMB(), t0 = Date.now();
   loads = 0;
