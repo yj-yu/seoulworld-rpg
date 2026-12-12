@@ -632,14 +632,13 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
   const roadStep = isNear ? 3 : 12, sm = t => (t = clamp(t, 0, 1)) * t * (3 - 2 * t), elevList = [], [eAdd, eAt] = grid25();
   // 지도 꼭짓점이 몰린 곳에서도 일정한 거리로 상판을 고른다. 양 끝의 접속 높이는 고정한다.
   const smoothDeck = (ys, dist, length, low) => {
-    if (ys.length < 3 || !length) return;
-    const n = ceil(length / 3), a = new Float64Array(n + 1);
-    a[0] = ys[0]; a[n] = ys.at(-1);
+    const n = ceil(length / 3), a = [ys[0]];
     for (let i = 1, j = 1; i < n; i++) {
       const s = length * i / n;
       while (dist[j] < s) j++;
       a[i] = mix(ys[j - 1], ys[j], (s - dist[j - 1]) / (dist[j] - dist[j - 1]));
     }
+    a.push(ys.at(-1));
     for (let k = low ? 16 : 160; k--; ) {
       let prev = a[0];
       for (let i = 1; i < n; i++) {
@@ -709,7 +708,7 @@ function buildChunkMesh(buf, lod, skip, nbBufs, xw) {
           const on = endC[e][0];
           ys[i] = max((on && !isLow ? d0[i] : g[i]) + dy + eh[e], on && ht(...P[i], 1) == 3 ? wf : -INF);
         });
-        smoothDeck(ys, dist, tot, isLow);
+        if (tot) smoothDeck(ys, dist, tot, isLow);
         if (isNear) { r.pts = P; r.ys = ys; }
         for (let i = 0; i < last; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1]; eAdd(ax, az, bx, bz, [ax, az, bx, bz, ys[i], ys[i + 1], w * .5, wi], w * .5 + 3); }
         const vp = P.slice(), vy = ys.slice();
