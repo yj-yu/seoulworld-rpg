@@ -27,15 +27,16 @@ export function make(L) {
   // 아파트 마당은 그 모듈 배치 그대로(apt-grounds placeSteps, apt-lots 구역 원)
   const AG = makeGrounds(L), AL = makeLots(L), SY = makeSchools(L);
   const isKr = (o, { tx, tz }) => !!o.manifest?.chunks && !o.manifest.chunks[tx + ',' + tz];
-  const C0 = 500, G = 2, PAD = 40, CORE = 9, WIDE = 3, MINC = 60, TALL = 20, TR = 200, TA = 4000, TA1 = 10000, LOTMAX = 20000, FCD = 5, FCMIN = 30, FCMAX = 2000, FCMIN2 = 40;
+  const C0 = 500, G = 2, PAD = 40, CORE = 9, WIDE = 3, MINC = 60, TALL = 20, TR = 200, TA = 4000, TA1 = 10000, LOTMAX = 20000, FCD = 5, FCMIN = 30, FCMAX = 2000, FCMIN2 = 40, BIGG = 1500, PAR = 28, LSP = 16;
   // 반환 [{ x, y(가운데), z, yaw, s, col, p?, tree?: [종류 0 느티, 높이, 돌림], lh?(밤 머리) }]
   //   기록 placeSteps.last = { yards: [{ x, z, cells }], stalls: [{ x, z, y, yaw }], lines, trees, benches, lamps, huts: [{ x, z }] }
   // ex = [[x, z, 반경]](뺄 둘레), parks = [[x0, z0, x1, z1, 고리(세계 x, z, ...)]](뺄 공원 면)
   // mk = apt-lots 구역 원(circlesOf 형식 [{ x, z, r }])
   // trunks = [x, z, ...](청크 숲 나무 줄기 자리, 4. 녹지 길이 피함; 없으면 안 피함)
+  // parkLights = 4. 녹지 공원 가로등 LSP m마다(기본 22 m), BIGG칸 이상 녹지는 ±PAR m 나란한 길 더(런타임 층은 켬, 기본 끔)
   // plazas = 5. 돌 광장(덮개 6) 화분 나무,의자,가로등 + 6. 작은 잔디 조각 연석(런타임 층은 켬, 기본 끔: 예전 호출은 예전 그대로)
   // lots = 농경지 덮개(11) 빈 땅도 녹지로(4. lot: 나무 줄,울타리; 런타임 층은 켬, 기본 끔이라 예전 호출은 예전 녹지 그대로)
-  function* placeSteps({ tx, tz, coll: own = [], bAt, rd, H, cover, ex = [], roads = [], parks = [], mk = [], trunks = [], lots = false, plazas = false }) {
+  function* placeSteps({ tx, tz, coll: own = [], bAt, rd, H, cover, ex = [], roads = [], parks = [], mk = [], trunks = [], lots = false, plazas = false, parkLights = false }) {
     const out = [], rec = { yards: [], stalls: [], lines: 0, trees: 0, benches: 0, lamps: 0, huts: [], greens: [], paths: 0, pathM: 0, gBenches: 0, gLamps: 0, gTrees: 0, fence: 0, plazas: [], forecourts: [], pTrees: 0, pLamps: 0, pBenches: 0, curbs: 0, patches: 0, rej: { small: 0, few: 0, gSize: 0, gEx: 0, gFew: 0 } };
     const inB = (x, z) => bAt(x, z).some(o => isBldg(o) && pip(x, z, o.pts));
     const x0 = tx * C0 - PAD, z0 = tz * C0 - PAD, n = (C0 + 2 * PAD) / G, N = n * n;
@@ -287,11 +288,15 @@ export function make(L) {
           }
         }
         // 축(ax, az) 길, 직각(bx, bz)으로 옮김
-        for (const [ax, az, wide] of [[ux, uz, true], [-uz, ux, vmax - vmin >= 30]]) {
+        // [gpu-a shots-1213-y 동성로 4] 큰 녹지(parkLights, BIGG칸 이상: 35.8695,128.5980 1 ha 숲 광장에 길 둘, 가로등 두 줄뿐이라 가운데가 캄캄): 축마다 ±PAR m 나란한 길 더(옆 폭이 2 × PAR 이상일 때)
+        let umin = Infinity, umax = -Infinity;
+        for (const q of cells) { const u = (x0 + (q % n + 0.5) * G - cx) * ux + (z0 + (Mfloor(q / n) + 0.5) * G - cz) * uz; umin = Mmin(umin, u); umax = Mmax(umax, u); }
+        const big = parkLights && cells.length >= BIGG;
+        for (const [ax, az, wide, span] of [[ux, uz, true, vmax - vmin], [-uz, ux, vmax - vmin >= 30, umax - umin]]) for (const base of big && span >= 2 * PAR ? [0, PAR, -PAR] : [0]) {
           if (!wide) continue;
           const bx = -az, bz = ax;
           let best = null;
-          for (const off of [0, 3, -3, 6, -6]) {
+          for (const off of [0, 3, -3, 6, -6].map(o => o + base)) {
             const runs = [];
             let cur = null, hits = 0;
             for (let t = -400; t <= 400; t += 1) {
@@ -333,7 +338,7 @@ export function make(L) {
               rec.gBenches++;
             }
             side = -1;
-            for (let t = a + 11; t <= b - 3; t += 22, side = -side) {
+            for (let t = a + 11; t <= b - 3; t += parkLights ? LSP : 22, side = -side) {
               const [x, z] = P(t, side * 1.6);
               if (!inG(x, z) || trunkNear(x, z, 1.2) || inB(x, z)) continue;
               const g = H(x, z);
@@ -514,7 +519,7 @@ export function make(L) {
           const A = c.instanceMatrix.array;
           for (let i = 0; i < c.count; i++) { const x = A[i * 16 + 12], z = A[i * 16 + 14]; if (x >= X0 && x < X0 + 580 && z >= Z0 && z < Z0 + 580) trunks.push(x, z); }
         }
-        const out = yield* placeSteps({ ...ctx, cover: o.coverAt, ex, parks, mk, trunks, lots: true, plazas: true }), ud = scene?.userData;
+        const out = yield* placeSteps({ ...ctx, cover: o.coverAt, ex, parks, mk, trunks, lots: true, plazas: true, parkLights: true }), ud = scene?.userData;
         if (ud) {
           const A = ud.aptStalls ||= new Map();
           for (const q of A.keys()) { if (!q.endsWith('#yards')) continue; const [a, b] = q.slice(0, -6).split(',').map(Number); if (Mhypot(a - ctx.tx, b - ctx.tz) * 500 > 3000) A.delete(q); }

@@ -1,8 +1,9 @@
+import { clockHour, closesAt, shopKey, isOpen } from './shop-hours.js';
 // 상가 1층 앞: 셔터(밤에 닫힌 가게), 유리 출입문, 낮 진열대, 밤 플라스틱 탁자,의자(식당,편의점 앞), 배달 오토바이. 절차적 추정(실측 아님: 업종,영업시간,설비 데이터 없음)
 // 번들 밖 모듈(public/props, totalJS 밖): src/street-props-bundle.js가 처음 쓸 때 URL로 받아 make(L).create(o), 노드 검사는 src/shop-fronts.js가 같은 L로 묶음
 // 대상: 워커 상가 띠 면(projecting-signs facesFromShop: 띠 윗끝 st, 바깥 법선), 띠 칸 = 워커 띠 무늬,projecting-signs 차양과 같은 칸 폭 w = L / round(L / 4.5) 한 칸 = 가게 하나
 // 가게 종류(칸 가운데 해시): 35% 식당, 12% 편의점,24시간, 53% 소매. 밤 = 상가 재질 발광(environment shopGlow: 낮 0.04, 노을 0.52, 밤 1.15) > 0.8
-//   셔터 함(띠 윗끝 −1.8~−1.5m, 차양 밑, 칸 폭 −0.4m)과 유리문(0.95 × 2.1m, 칸 한쪽, 칸 폭 2.6m 이상)은 늘. 밤엔 소매 80%가 셔터를 내림(지면 ~ 함 밑)
+//   셔터 함(띠 윗끝 −1.8~−1.5m, 차양 밑, 칸 폭 −0.4m)과 유리문(0.95 × 2.1m, 칸 한쪽, 칸 폭 2.6m 이상)은 늘. 밤엔 소매 80%가 셔터를 내림(지면 ~ 함 밑; 게임 시계가 있으면 가게마다 닫는 시각부터, public/props/shop-hours.js)
 //   낮: 소매 30% 앞 진열대(3단, 1.4 × 0.9m), 밤: 식당 45%,편의점 70% 앞 탁자 1~2벌(탁자 + 의자 4, 벽 앞 0.55~2.45m), 식당 40% 앞 배달 오토바이 1~2대(벽과 나란히, 벽 앞 0.75m)
 // 지방 청크(kr = manifest에 없는 청크, 원도심 이른 마감,공실 추정): 소매 밤 셔터 95%, 식당 40%도 밤에 셔터(탁자 없음), 편의점 아닌 가게 15%는 빈 가게
 //   (낮,밤 모두 셔터, 바랜 색 instanceColor, 진열대,탁자,오토바이 없음). 서울 청크는 그대로
@@ -111,11 +112,18 @@ export function make({ THREE, createStreetProps, pip, hash, run, mergeParts, war
     const isNight = () => +(o.streamer.mats?.shop?.emissiveIntensity > 0.8);
     // facade 소품 충돌 영역(편의점 정면 등) 0.5m 안 항목은 숨김
     const blocked = it => (o.coll.propObstacles || []).some(b => it.x > b.x0 - 0.5 && it.x < b.x1 + 0.5 && it.z > b.z0 - 0.5 && it.z < b.z1 + 0.5);
+    // [gpu-a shots-1213-y 충장로 2, 동성로 2] 게임 시계가 있으면 셔터(t 1, ph 1)는 그 가게가 닫힌 시각에만(public/props/shop-hours.js, 도심 시각), 없으면 예전처럼 밤에
+    //   밤 탁자(t 2)는 밤이고 연 시각, 낮 진열대(ph 2)는 낮이고 연 시각. 시계 15분 단위가 바뀌면 다시 그림
+    let hb = -1;
+    const hbNow = () => { const h = clockHour(); return h === null ? -1 : Math.floor(h * 4); };
     const draw = placed => {
       const n = [0, 0, 0, 0];
-      night = isNight(); last = placed;
+      night = isNight(); last = placed; hb = hbNow();
+      const h = clockHour();
       for (const it of placed) {
-        if (it.ph && it.ph !== 2 - night || n[it.t] >= MAX[it.t] || blocked(it)) continue;
+        const open = h === null || !it.ph || isOpen(h, closesAt(shopKey(it), true));
+        if (h !== null && it.t === 1 && it.ph === 1 ? open : it.ph && (it.ph !== 2 - night || !open)) continue;
+        if (n[it.t] >= MAX[it.t] || blocked(it)) continue;
         const m = all[it.t], i = n[it.t]++;
         m.setMatrixAt(i, M4.compose(V.set(it.x, it.y, it.z), Q.setFromAxisAngle(UP, it.yaw), it.s ? S.set(...it.s) : S.set(1, 1, 1)));
         m.setColorAt(i, C.setRGB(...it.col));
@@ -128,7 +136,7 @@ export function make({ THREE, createStreetProps, pip, hash, run, mergeParts, war
       onDispose: () => extra.forEach(m => { o.scene.remove(m); m.dispose(); m.geometry.dispose(); m.material.dispose(); }),
     });
     const up = api.update;
-    api.update = (dt, p) => { up(dt, p); if (night >= 0 && isNight() !== night) draw(last); }; // 낮,밤이 바뀌면 같은 배치로 다시 그림
+    api.update = (dt, p) => { up(dt, p); if (night >= 0 && (isNight() !== night || hbNow() !== hb)) draw(last); }; // 낮,밤이나 시계 15분이 바뀌면 같은 배치로 다시 그림
     api.meshes = all = [api.mesh, ...extra];
     // 메시 이름(gpu-a 촬영,__game 장면 검색용): shop-fronts, shop-fronts-1 … shop-fronts-3(종류 순서)
     all.forEach((m, i) => { m.name = i ? 'shop-fronts-' + i : 'shop-fronts'; });

@@ -35,7 +35,7 @@ export function isDowntownEdge(b, hh, mx, mz, bf, hash) {
 // [gpu-a shots-1213-v 송도 5] 신도시 고층 사무동(송도 37.3900,126.6380): 워커 상가 띠가 둘레에 하나도 없어 1층이 위층과 같은 유리였음.
 //   상업(k 3) 탑 높이 DT_TH ~ DT_THMAX m, 바닥 상자 DT_TA m² 이상이면 띠 면 수와 상관없이 도심 변(저층부 가게, 추정)
 //   [gpu-a shots-1213-w 부산 센텀 4] 높고 가는 동(k 1)도 바닥 상자 DT_TA1 m² 이상(아파트 한 동보다 훨씬 큰 주상복합 저층부, 35.1705,129.1325)이면 같음
-export const DT_TH = 25, DT_THMAX = 250, DT_TA = 1500, KA = 150, KH = 9, KR = 12, DT_TA1 = 8000;
+export const DT_TH = 25, DT_THMAX = 250, DT_TA = 1500, KA = 150, KH = 9, KR = 12, DT_TA1 = 8000, SIGN_GLOW = 1.4, SIGN_LED = [1, 0.9, 0.72];
 export function isDowntownEdgeX(b, hh, mx, mz, bf, hash) {
   if (isDowntownEdge(b, hh, mx, mz, bf, hash)) return true;
   const fa = (b.x1 - b.x0) * (b.z1 - b.z0);
@@ -49,6 +49,7 @@ export function isDowntownEdgeX(b, hh, mx, mz, bf, hash) {
 // 도심 가게 간판 낱말(WORDS 번호): 약국, 식당, 미용실, 문구, 사진관, 수선(읍내 옛 업종 방앗간,농약사 등은 뺌)
 const DT_WORDS = [0, 2, 5, 9, 10, 14];
 import { make as makeShopFronts } from './shop-fronts.js';
+import { clockHour, closesAt, closingTimes, shopKey, isOpen } from './shop-hours.js';
 export function make(L) {
   const { THREE, createStreetProps, pip, hash, isBldg, mergeParts, warm, run } = L;
   // shop-fronts 칸 배치(셔터 함,유리문 자리)를 같은 식으로 다시 셈: L에 facesFromShop,placeBoardsSteps,groundIndex가 있을 때만(번들 L, 노드 검사 L은 넘길 때만)
@@ -57,7 +58,7 @@ export function make(L) {
   // 띠 칸 아래 전면 색: 굽도리,타일 벽(베이지, 벽돌, 슬레이트, 흰 타일, 초록 타일, 나무)
   const TILE = [[0.75, 0.68, 0.55], [0.55, 0.3, 0.22], [0.35, 0.38, 0.42], [0.85, 0.85, 0.82], [0.3, 0.45, 0.35], [0.45, 0.3, 0.18]].map(c => c.map(v => v ** 2.2));
   const SGLASS = [0.16, 0.2, 0.23].map(v => v ** 2.2), FRAME = [[0.22, 0.23, 0.24], [0.62, 0.63, 0.62], [0.3, 0.2, 0.12]].map(c => c.map(v => v ** 2.2));
-  const { max: Mmax, min: Mmin, round: Mround, hypot: Mhypot, atan2: Matan2, sin: Msin, cos: Mcos, PI } = Math;
+  const { max: Mmax, min: Mmin, round: Mround, hypot: Mhypot, atan2: Matan2, sin: Msin, cos: Mcos, floor: Mfloor, PI } = Math;
   const lin = c => c.map(v => v ** 2.2);
   const ALU = lin([0.55, 0.57, 0.58]), GLASS = lin([0.2, 0.26, 0.3]), SHUT = lin([0.6, 0.61, 0.6]), IRON = lin([0.15, 0.15, 0.16]);
   const AWN = [[0.2, 0.45, 0.3], [0.2, 0.32, 0.6], [0.7, 0.2, 0.18], [0.85, 0.5, 0.15], [0.86, 0.82, 0.7]].map(lin);
@@ -209,7 +210,8 @@ export function make(L) {
         const dr = doors.find(q => Mhypot(q.x - hs.x, q.z - hs.z) < w / 2 && Math.abs(q.yaw - yaw) < 1e-6), ad = dr ? (dr.x - hs.x) * ux + (dr.z - hs.z) * uz : null;
         // 문 자리 뺀 구간들
         const segs = ad === null ? [[-w / 2 + 0.2, w / 2 - 0.2]] : [[-w / 2 + 0.2, ad - 0.6], [ad + 0.6, w / 2 - 0.2]];
-        const put = (ph, a, d, y, sz, col) => out.push({ t: 0, ph, x: hs.x + ux * a + nx * d, y, z: hs.z + uz * a + nz * d, yaw, s: sz, col, st: 1 });
+        // 낮 유리 부품(ph 2)은 hk = 이 칸 셔터의 벽 방향 좌표(public/props/shop-hours.js 가게 열쇠: 셔터와 같은 시각에 열고 닫음)
+        const put = (ph, a, d, y, sz, col) => out.push({ t: 0, ph, x: hs.x + ux * a + nx * d, y, z: hs.z + uz * a + nz * d, yaw, s: sz, col, st: 1, ...(ph === 2 ? { hk: hs.x * ux + hs.z * uz } : {}) });
         const tile = TILE[Mround(hc(1) * 5)], fr = FRAME[Mround(hc(2) * 2)], gph = sh ? 2 : 0;
         stripCells++;
         if (r < 0.4) {
@@ -272,16 +274,31 @@ export function make(L) {
   const create = o => {
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QP = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), RX = new THREE.Vector3(1, 0, 0), V = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
     const mo = { morphTargetInfluences: Array(NW * 2).fill(0) };
-    const txt = new THREE.InstancedMesh(buildTextGeometry(), new THREE.MeshLambertMaterial({ map: atlas(), alphaTest: 0.5 }), MAX[1]);
+    // [gpu-a shots-1213-y 충장로 2, 동성로 2] 밤 간판 글자 발광: 같은 Lambert 재질의 emissive(글자 아틀라스 = emissiveMap, 흰 글자만 빛남, 새 재질,셔이더 문자열 없음)
+    //   세기 = SIGN_GLOW × 밤 정도(상가 재질 발광 0.3 ~ 1.15를 0 ~ 1로: environment shopGlow 낮 0.04, 노을 0.52, 밤 1.15)
+    const tex = atlas();
+    const txt = new THREE.InstancedMesh(buildTextGeometry(), new THREE.MeshLambertMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(...SIGN_LED), emissiveIntensity: 0, alphaTest: 0.5 }), MAX[1]);
     txt.setColorAt(0, C.set(1, 1, 1)); txt.setMorphAt(0, mo); txt.morphTexture.needsUpdate = true; txt.count = 0;
     txt.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.scene.add(txt); warm(txt);
     let all, night = -1, last = [];
     const isNight = () => +(o.streamer.mats?.shop?.emissiveIntensity > 0.8);
+    const glow = () => Mmin(1, Mmax(0, ((o.streamer.mats?.shop?.emissiveIntensity || 0) - 0.3) / 0.85));
+    // 게임 시계가 있으면 낮 유리(ph 2)는 연 시각, 셔터(ph 1)는 닫힌 시각에(public/props/shop-hours.js: 이 층 칸은 60 m 안 가게 칸 수로 도심,읍내 시각,
+    //   띠 칸 부품 st는 shop-fronts와 같은 도심 시각), 없으면 예전처럼 낮,밤. 시계 15분 단위가 바뀌면 다시 그림
+    // 도심 판정 흔적: 가게 칸 틀(t 0, 높이 2.5 m 알루미늄 틀,셔터,유리; 밤에 여는 칸 포함)과 띠 칸 부품(st)
+    const DENSE_PICK = it => it.t === 0 && (it.st || Math.abs(it.s[1] - 2.5) < 1e-9);
+    let hb = -1;
+    const hbNow = () => { const h = clockHour(); return h === null ? -1 : Mfloor(h * 4); };
     const draw = placed => {
       const n = [0, 0];
-      night = isNight(); last = placed;
+      night = isNight(); last = placed; hb = hbNow();
+      const h = clockHour(), CL = h === null ? null : closingTimes(placed, it => !it.st && (it.ph === 1 || it.ph === 2), DENSE_PICK);
       for (const it of placed) {
-        if (it.ph && it.ph !== 2 - night || n[it.t] >= MAX[it.t]) continue;
+        if (it.ph) {
+          if (h === null) { if (it.ph !== 2 - night) continue; }
+          else { const op = isOpen(h, it.st ? closesAt(shopKey(it), true) : CL.get(it)); if (it.ph === 1 ? op : !op) continue; }
+        }
+        if (n[it.t] >= MAX[it.t]) continue;
         const m = all[it.t], i = n[it.t]++;
         Q.setFromAxisAngle(UP, it.yaw); if (it.p) Q.multiply(QP.setFromAxisAngle(RX, it.p));
         m.setMatrixAt(i, M4.compose(V.set(it.x, it.y, it.z), Q, S.set(...it.s)));
@@ -296,7 +313,7 @@ export function make(L) {
       onDispose: () => { o.scene.remove(txt); txt.dispose(); txt.geometry.dispose(); txt.material.map.dispose(); txt.material.dispose(); },
     });
     const up = api.update;
-    api.update = (dt, p) => { up(dt, p); if (night >= 0 && isNight() !== night) draw(last); };
+    api.update = (dt, p) => { up(dt, p); txt.material.emissiveIntensity = SIGN_GLOW * glow(); if (night >= 0 && (isNight() !== night || hbNow() !== hb)) draw(last); };
     api.meshes = all = [api.mesh, txt];
     // 메시 이름(gpu-a 촬영,__game 장면 검색용): town-fronts = 간판,차양 상자, town-fronts-text = 간판 글자
     api.mesh.name = 'town-fronts'; txt.name = 'town-fronts-text';
