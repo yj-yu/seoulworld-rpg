@@ -63,7 +63,7 @@ tick(a[1].npc.uuid); assert.equal(near.count, 0);
 queue.shift()(); await Promise.resolve(); tick(a[1].npc.uuid);
 assert.equal(a[1]._av, 1);
 a[1].sit = true; tick(); assert.equal(a[0]._av, 1); assert.equal(a[1]._av, 0);
-a[0].ph = true; a[0].wt = 3; tick(); assert.equal(near.count, 0);
+a[0].ph = true; a[0].wt = 6; tick(); assert.equal(a[0]._av, 1, 'phone uses shared avatar');
 a[0].ph = false; a[0].avatar = { ...a[0].avatar, face: 8 };
 tick(); tick(); assert.equal(queue.length, 1);
 near.dispose(); queue.shift()(); await Promise.resolve();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { stepGait, writeFade, blendPoses } from '../public/npc/gait.js';
+import { idleCue, stepGait, writeFade, blendPoses } from '../public/npc/gait.js';
 import { getArchetypeCadence } from '../public/npc/core.js';
 import { PB, bindAnkles, stepCitizenMotion } from '../public/avatar/avatar-motion.js';
 import { create } from '../public/npc/npc-geo.js';
@@ -73,3 +73,31 @@ for (const body of ['m', 'f']) {
   }
 }
 console.log('npc-gait ok: 9 crowd rigs at 30/60/120 Hz, both close avatar rigs');
+
+for (const hz of [30, 60, 120]) {
+  const a = { hs0: 413, wt: 8, ph: true, npc: { age: 35 } };
+  const cue = (busy = false) => a.gesture = idleCue(a, 1 / hz, busy, false, 13);
+  for (let i = 0; i < hz * 5; i++) assert.equal(cue(), 'phone');
+  for (let i = 0; i < hz; i++) cue();
+  assert.equal(a.gesture, 'none');
+  assert.equal(a.wt, 8);
+  cue(true);
+  assert.notEqual(cue(), 'phone');
+  a.xg = 1;
+  assert.equal(cue(), 'none');
+}
+const rest = (data, wet = false) => idleCue({ wt: 7, hs0: 1, ...data }, .02, false, wet, 13);
+assert.equal(rest({ ph: true, wt: 1 }), 'none');
+assert.equal(rest({ activity: 'park_leisure' }), 'shade');
+assert.equal(rest({ activity: 'commute_transit' }), 'watch');
+assert.notEqual(rest({ ph: true }, true), 'phone');
+assert.notEqual(rest({ ph: true, npc: { age: 8 } }), 'phone');
+assert.equal(rest({ sit: true }), 'none');
+const arrivals = new Set();
+for (let i = 0; i < 32; i++) {
+  const a = { hs0: i, wt: 1e9, ph: true };
+  assert.equal(idleCue(a, .01, false, false, 13), 'none');
+  arrivals.add(a.restIn);
+}
+assert.ok(arrivals.size > 15);
+console.log('[PASS] staggered rest cues, interruptions, weather, daylight and age');

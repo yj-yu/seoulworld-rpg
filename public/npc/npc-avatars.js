@@ -5,7 +5,7 @@ import { citizenAvatar } from './citizen-avatar.js';
 export function createNearAvatars({ scene, low, THREE, slots }) {
   const cache = new Map(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   let building = false, off = false, t = 0, retry = 0;
-  const ok = a => a.npc?.uuid && !a.ab && !a.sit && !(a.kdT > 0) && !(a.ph && a.wt > 0)
+  const ok = a => a.npc?.uuid && !a.ab && !a.sit && !(a.kdT > 0)
     && !(a.st && !(a.wt > 0)) && Number.isFinite(a._gy);
   function release(e) {
     if (e.a) { e.a._av = 0; e.a = null; }
