@@ -74,6 +74,59 @@ export function wangsimniGaps(tile) {
     p.every(([x, z]) => x > 5290 && x < 5390 && z > 400 && z < 715));
 }
 
+// 용산역. 지붕 때문에 두 타일에서 빠진 지상 선로만 복원한다. 양 끝은 기존 타일,
+// 중간점은 아래 OSM way의 원본 노드를 게임 좌표(0.1 m)로 투영한 값이다.
+// 타일 끝과 원본 노드 사이의 짧은 이음 및 노반 높이는 추정이다.
+export const YONGSAN_RAIL = {
+  source: '© OpenStreetMap contributors, https://www.openstreetmap.org/copyright',
+  license: 'ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/',
+  // 이미 타일에 있는 북쪽 세 선로는 중복해서 그리지 않는다.
+  present: [428889979, 645613232, 965348289],
+  // [연결된 way ID들, 서남쪽부터 동북쪽까지 x,z 쌍]
+  gaps: [
+    [[1025048362, 317153977], [-13532,41607, -13477,41553, -12243,40430, -10858,39170]],
+    [[1025048363, 428889981], [-13507,41646, -13453,41593, -10826,39194]],
+    [[1025048364, 428890004], [-13438,41639, -13410,41614, -10802,39225]],
+    [[823086878, 1025048365, 1025048377], [-13364,41736, -13335,41710, -12191,40669, -10706,39325]],
+    [[1025048366, 1030014289, 317153979], [-13339,41759, -13317,41739, -12170,40699, -10678,39346]],
+    [[317153976, 1025048380], [-13222,41848, -10576,39465, -10554,39445]],
+    [[458500956, 1025048379], [-13190,41873, -10548,39493, -10528,39475]],
+    [[428890006, 317153983], [-13073,41988, -10550,39657, -10444,39563, -10390,39515]],
+    [[315423455, 1025048381], [-13052,42015, -12926,41905, -10421,39620, -10373,39576]],
+    [[1025048369, 634602543, 1025048382], [-12963,42094, -11537,40788, -10675,39995, -10463,39820, -10372,39737, -10353,39719, -10339,39707]],
+    [[1025048370, 634602548, 1025048383], [-12935,42119, -12837,42039, -11662,40972, -10444,39855, -10325,39746, -10310,39732]],
+    [[405672576, 1025048371], [-12894,42239, -12836,42197, -10264,39873]],
+    [[405672581, 1025048384, 405672568], [-12832,42236, -11580,41102, -10273,39917, -10211,39865, -10150,39814]],
+    [[1058096607, 634360970], [-12680,42152, -11555,41132, -10179,39893, -10124,39842]],
+  ],
+};
+
+export function yongsanGaps(cells) {
+  const ends = new Map(), out = [];
+  for (const key of ['-1,3', '-2,3', '-1,4', '-2,4']) for (const [cls, a] of cells[key] || []) {
+    if (cls !== 0) continue;
+    let x = 0, z = 0, h = 0;
+    for (let i = 0; i < a.length; i += 3) {
+      x += a[i]; z += a[i + 1]; h += a[i + 2];
+      if ((!i || i === a.length - 3) && !(h & 3)) ends.set(x + ',' + z, (h >> 2) / 10);
+    }
+  }
+  for (const [, coords] of YONGSAN_RAIL.gaps) {
+    const h0 = ends.get(coords.slice(0, 2).join()), h1 = ends.get(coords.slice(-2).join());
+    if (h0 == null || h1 == null) continue;
+    const points = [], dx = coords.at(-2) - coords[0], dz = coords.at(-1) - coords[1];
+    for (let i = 0; i < coords.length; i += 2) {
+      // 지형 타일 로딩 중만 쓰는 높이. 지형이 준비되면 다른 서울 선로처럼 지면을 따른다.
+      const t = ((coords[i] - coords[0]) * dx + (coords[i + 1] - coords[1]) * dz) / (dx * dx + dz * dz);
+      points.push([coords[i] / 10, coords[i + 1] / 10, h0 + (h1 - h0) * t, 0]);
+    }
+    points.lodCenter = [-1154, 4049];
+    points.est = 1;
+    out.push([0, points]);
+  }
+  return out;
+}
+
 const STEP = 5, GAUGE = .7175, CL = 1.3;
 const C_PLAT = [.66, .65, .62], C_YEL = [.86, .70, .12], C_ROOF = [.42, .45, .48], C_COL = [.30, .33, .36], C_BAL = [.18, .17, .155], C_RAIL = [.30, .22, .17], C_RAILT = [.72, .71, .70], C_CON = [.60, .60, .58], C_CON2 = [.50, .50, .49], C_GLS = [.16, .21, .25];
 
@@ -166,7 +219,8 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     return o;
   };
   const ktiles = (px, pz) => near(D.k, 16000, px, pz);
-  let wangsimni = [];
+  const nearYongsan = (x, z) => (x + 1154) ** 2 + (z - 4049) ** 2 < (R + 200) ** 2;
+  let wangsimni = [], yongsan = [];
   const tracksOf = (px, pz) => {
     const out = [], gx0 = Math.floor((px - R - 200) / 1000), gx1 = Math.floor((px + R) / 1000), gz0 = Math.floor((pz - R - 200) / 1000), gz1 = Math.floor((pz + R) / 1000);
     for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const [cls, a] of SD.t[gx + ',' + gz] || []) {
@@ -174,6 +228,7 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
       if ((p[0][0] - px) ** 2 + (p[0][1] - pz) ** 2 < (R + 200) ** 2) out.push([cls, p]);
     }
     if (Math.hypot(px - 5346, pz - 568) < R + 150) out.push(...wangsimni);
+    if (nearYongsan(px, pz)) out.push(...yongsan);
     for (const k of ktiles(px, pz)) for (const [cls, a] of KT.get(k)?.t || []) {
       const p = []; let x = 0, z = 0, s = 0, near = false;
       for (let i = 0; i < a.length; i += 3) { x += a[i]; z += a[i + 1]; s += a[i + 2]; p.push([x / 10, z / 10, (s >> 2) / 10, s & 3]); if (!near && (x / 10 - px) ** 2 + (z / 10 - pz) ** 2 < R * R) near = true; }
@@ -212,7 +267,7 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     for (const [cls, p] of TK.concat(BR)) {
       if (performance.now() - sliceT > 3) yield;
       // 가까운 조각(저사양 220 m, 일반 500 m 안)만 5 m 간격,레일 입체,노반 비탈. 먼 조각은 10 m 간격, 레일은 노반 셰이더 줄로
-      const d0 = Math.hypot(p[0][0] - px, p[0][1] - pz), near = d0 < (low ? 220 : 500), step = near ? STEP : 10, slope = d0 < (low ? 450 : 1000);
+      const anchor = p.lodCenter || p[0], d0 = Math.hypot(anchor[0] - px, anchor[1] - pz), near = d0 < (low ? 220 : 500), step = near ? STEP : 10, slope = d0 < (low ? 450 : 1000);
       // 다시 나눈 점: [x, z, y, 상태, 거리]
       const S = []; let dist = 0;
       for (let i = 0; i < p.length; i++) {
@@ -420,11 +475,14 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
       if (KT.size > kt.length + 2) for (const t of KT.keys()) if (!kt.includes(t)) KT.delete(t);
       const tiles = near(D.s, 4000, px, pz);
       if (seoulRange(px, pz) && !tiles.includes('-1_0')) tiles.push('-1_0');
+      // 용산역은 4 km 경계에 걸쳐 있어 저사양으로 역에 접근할 때도 양쪽 타일이 필요하다.
+      if (nearYongsan(px, pz)) for (const t of ['-1_0', '-1_1']) if (!tiles.includes(t)) tiles.push(t);
       for (const t of tiles) if (!ST.has(t)) {
         ST.add(t);
         fetch(new URL(`rail/s_${t}.json`, document.baseURI)).then(r => r.ok ? r.json() : null).then(j => { if (j) {
           if (t === '1_0') wangsimni = wangsimniGaps(j);
           for (const f of ['t', 'm', 'p', 'h']) Object.assign(SD[f], j[f]);
+          if (t === '-1_0' || t === '-1_1') yongsan = yongsanGaps(SD.t);
           dirty = 1; kick();
         } }, () => ST.delete(t));
       }
