@@ -135,15 +135,19 @@ for (const h of [18, 12, 3]) {
 assert.ok(res[18] >= 4 && res[3] < 0.5 && res[18] > res[12] * 0.9, `more riders in the evening, none at 03 (${JSON.stringify(res)})`);
 console.log('[PASS] 1. riverside riders by the hour, placed out of view, on the paths');
 
-// 2) delivery scooters follow the rush curve (rushDensity, bldg-b-10)
-{
+// 2) Compare independent arrivals at each hour. Otherwise scooters visible at
+// 18:00 survive the jump to 02:00 because despawning in view is forbidden.
+// Exercise both rush curves regardless of the date of the CI runner.
+for (const weekday of [3, 6]) {
   const sc = () => T.agents.filter(a => a.kind === 'delivery' && a.active && Math.hypot(a.motion[4] - X, a.motion[6] - Z) < 600).length, tot = T.agents.filter(a => a.kind === 'delivery').length, out = {};
   for (const h of [8, 13, 18, 2]) {
-    globalThis.__game = { hour: h }; let s = 0, n = 0;
+    globalThis.__game = { hour: h, weekday };
+    T.onTeleport(st.pos);
+    let s = 0, n = 0;
     for (let k = 0; k < 120 * 30; k++) { frame(); if (k % 30 === 0) await new Promise(r => setTimeout(r, 1)); if (k >= 60 * 30 && k % 15 === 0) { s += sc(); n++; } }
     out[h] = s / n;
   }
-  console.log(`[info] delivery scooters within 600 m (of ${tot} in the pool): ` + Object.entries(out).map(([h, v]) => `${String(h).padStart(2, '0')}h ${v.toFixed(1)}`).join(', '));
+  console.log(`[info] weekday ${weekday}, delivery scooters within 600 m (of ${tot} in the pool): ` + Object.entries(out).map(([h, v]) => `${String(h).padStart(2, '0')}h ${v.toFixed(1)}`).join(', '));
   assert.ok(out[2] < out[18] && out[2] < out[8], 'fewer scooters at 02 than at the peaks');
   console.log('[PASS] 2. delivery scooters thin out at night with the rush curve');
 }
