@@ -13,6 +13,10 @@
 //   node scripts/ui-overlap-check.mjs [--url http://127.0.0.1:4173/] [--vp desk,land,port] [--times 8,22,40,60] [--parallel] [--shots 폴더]
 // Node Playwright가 필요하다 (전역 설치도 찾는다). 세 화면을 차례로 돌려 약 8분 걸린다 (--parallel은 빠르지만 4코어 이하에서는 느려지고 메모리가 모자랄 수 있다).
 // 폰 화면은 실제 폰처럼 ?touch=1&lowspec=1로 켠다.
+// 8차: 깃든 상태(시민 빙의) 화면 둘을 더 본다. Safari처럼 주소창과 아래 막대가 화면을 줄인 세로 390x664(sport), 낮은 가로 844x340(sland).
+//   navigator.webdriver를 숨겨 실제 사용자처럼 무작위 시민으로 시작하고(카드에서 '이 사람으로 살기'), 안 되면 게임 API로 깃든다.
+//   깃든 뒤, 걸은 뒤, 생각 말풍선을 띄운 때, 알림과 함께, 소원 알약을 누른 때, 장소 카드를 누른 때를 잰다 (예전 아래 띠가 이 상태에서만 떴다).
+//   PC 깃든 상태(pdesk 1280x720)는 기본 목록에 없고 --vp pdesk로 따로 돌린다. 기본 다섯 화면은 4코어에서 약 10분.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -20,8 +24,8 @@ import { createRequire } from 'node:module';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = k => process.argv.includes('--' + k);
-const VPS = { desk: [1280, 720, false], land: [844, 390, true], port: [390, 844, true] };
-const vps = arg('vp', 'desk,land,port').split(',').filter(v => VPS[v]);
+const VPS = { desk: [1280, 720, false], land: [844, 390, true], port: [390, 844, true], sport: [390, 664, true, 1], sland: [844, 340, true, 1], pdesk: [1280, 720, false, 1] };
+const vps = arg('vp', 'desk,land,port,sport,sland').split(',').filter(v => VPS[v]);
 const times = arg('times', '8,22,40,60').split(',').map(Number).filter(n => n > 0).sort((a, b) => a - b);
 const shots = arg('shots', '');
 const t00 = Date.now();
@@ -182,7 +186,70 @@ const PAGE = () => {
   W.__uo.iv = setInterval(W.__uo.scan, 1000);
 };
 
+// 깃든 상태 검사 (8차): 짧게, 깃든 화면만
+async function runPoss(pw, vp) {
+  const [w, h, touch] = VPS[vp];
+  const log = (...a) => console.log(`[${vp}]`, ...a);
+  const b = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
+  const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1 });
+  await ctx.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(120000);
+  await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, body: '', contentType: 'text/css' }));
+  const res = { vp, samples: [] };
+  try {
+    await p.goto(url + (touch ? '?touch=1&lowspec=1' : ''), { waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.__game && document.getElementById('start')?.style.display === 'block', null, { timeout: 120000 });
+    await p.evaluate(() => document.getElementById('start').click());
+    await p.evaluate(PAGE);
+    const setTag = tg => p.evaluate(x => { window.__uo.tag = x; }, tg);
+    const sample = async tag => {
+      const bs = await p.evaluate(tg => { window.__uo.tag = tg; return window.__uo.scan(); }, tag);
+      const cov = await p.evaluate(bs => window.__uo.cover(bs), bs);
+      res.samples.push({ tag, n: bs.length, cov });
+      if (shots) await p.screenshot({ path: path.join(shots, `${vp}_${tag}.png`) }).catch(() => {});
+    };
+    // 소개 카드에서 '이 사람으로 살기', 카드가 안 뜨면 게임 API로 깃든다
+    await setTag('poss-card');
+    const card = await p.waitForFunction(() => document.querySelector('#koop-me button.y'), null, { timeout: 90000 }).then(() => true, () => false);
+    if (card) { await p.waitForTimeout(1200); await sample('poss-card'); await p.evaluate(() => document.querySelector('#koop-me button.y')?.click()); }
+    else await p.evaluate(() => { void window.__game.ensureNpc?.().then(n => n.readyPromise.then(() => n.liveAs(n.citizens.find(c => c.plan && c.age >= 20), 1))); }); // 기다리지 않는다 (evaluate에는 시간 제한이 없어 멈출 수 있다)
+    res.how = card ? 'card' : 'api';
+    const ok = await p.waitForFunction(() => window.__game?.npc?.life?.n || document.getElementById('npc-life-btn'), null, { timeout: 30000 }).then(() => true, () => false);
+    if (!ok) throw new Error('possession did not start');
+    await p.waitForTimeout(6000); await sample('poss');
+    await setTag('poss-walk'); await p.keyboard.down('KeyW'); await p.waitForTimeout(3000); await p.keyboard.up('KeyW'); await sample('poss-walk');
+    // 생각 말풍선을 붙잡아 둔다 (긴 글로)
+    await setTag('poss-think');
+    // 말풍선이 스스로 자리를 고르면(box.say, 8차) 그 길로 띄우고, 없으면(예전 판) 글과 투명도를 직접 붙잡는다
+    await p.evaluate(() => { const T = '부모님께 전화 한 통 드려야겠다.', box = document.getElementById('npc-life'); const f = () => { if (box?.say) box.say(T); else { const t = box?.querySelector('.th'); if (t) { t.textContent = '💭 ' + T; t.style.opacity = 1; } } }; f(); window.__uoTh = setInterval(f, box?.say ? 2000 : 100); });
+    await p.waitForTimeout(1500); res.think = await p.evaluate(() => { const t = document.querySelector('#npc-life .th'), r = t?.getBoundingClientRect(); return t ? `${getComputedStyle(t).opacity === '0' || getComputedStyle(document.getElementById('npc-life')).visibility === 'hidden' ? 'hidden' : 'shown'} [${[r.left, r.top, r.right, r.bottom].map(Math.round)}]` : 'none'; });
+    await sample('poss-think');
+    await setTag('poss-think+toast'); await p.evaluate(() => { const t = document.getElementById('toast'); if (t) { t.textContent = 'UI overlap check toast message while possessed'; t.style.opacity = 1; } });
+    await p.waitForTimeout(700); await sample('poss-think+toast');
+    await p.evaluate(() => { const t = document.getElementById('toast'); if (t) t.style.opacity = 0; }); await p.waitForTimeout(500);
+    // 소원 알약 누르기 (펼침)
+    await setTag('poss-wish'); res.wish = await p.evaluate(() => { const e = document.getElementById('god-wish'); e?.click(); return !!e; });
+    await p.waitForTimeout(1000); await sample('poss-wish');
+    await p.evaluate(() => document.querySelector('#god-wish .hd')?.click()); await p.waitForTimeout(600); // 접기 단추
+    // 장소 카드 누르기 (자세히)
+    await setTag('poss-hud'); await p.evaluate(() => document.getElementById('hud')?.click()); await p.waitForTimeout(800); await sample('poss-hud');
+    await setTag('poss-hud+toast'); await p.evaluate(() => { const t = document.getElementById('toast'); if (t) { t.textContent = 'UI overlap check toast message with the place card open'; t.style.opacity = 1; } });
+    await p.waitForTimeout(700); await sample('poss-hud+toast');
+    await p.evaluate(() => { const t = document.getElementById('toast'); if (t) t.style.opacity = 0; });
+    res.hudTxt = await p.evaluate(() => document.getElementById('hud')?.innerText.replace(/\s+/g, ' ').slice(0, 300));
+    await p.evaluate(() => clearInterval(window.__uoTh));
+    const r = await p.evaluate(() => ({ ov: [...window.__uo.seen.values()], off: [...window.__uo.off.values()], cut: [...window.__uo.cut.values()] }));
+    res.overlaps = r.ov; res.off = r.off; res.cut = r.cut;
+  } catch (e) { res.error = String(e.message || e).slice(0, 300); }
+  await b.close();
+  res.sec = Math.round((Date.now() - t00) / 1000);
+  log(`done in ${res.sec} s`);
+  return res;
+}
+
 async function runVp(pw, vp) {
+  if (VPS[vp][3]) return runPoss(pw, vp);
   const [w, h, touch] = VPS[vp];
   const log = (...a) => console.log(`[${vp}]`, ...a);
   const b = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
@@ -286,6 +353,7 @@ for (const r of results) {
   const cov = r.samples.map(s => `${s.tag}:${s.cov}%`).join(' ');
   const covMax = Math.max(...r.samples.filter(s => !/phone(-not-opened|-still-open)?$/.test(s.tag)).map(s => s.cov));
   if (r.phoneStuck) console.log(`[${r.vp}] warn: the phone did not close with its button, the phone-closed sample was skipped`);
+  if (r.how) console.log(`[${r.vp}] possessed via ${r.how}, wish pill ${r.wish ? 'yes' : 'no'}, thought bubble ${r.think}, place card: ${r.hudTxt || ''}`);
   console.log(`[${r.vp} ${w}x${h}] overlaps ${r.overlaps.length}, off-screen ${r.off.length}, cut text ${(r.cut || []).length} (warn), HUD coverage max ${covMax}% (${cov})`);
   for (const o of r.overlaps) console.log(`  OVERLAP @${o.t}s (${o.tag}) ${o.a} [${o.ar}] "${o.at}" x ${o.b} [${o.br}] "${o.bt}" by ${o.w}x${o.h}px`);
   for (const o of r.off) console.log(`  OFFSCREEN @${o.t}s (${o.tag}) ${o.k} [${o.r}] "${o.txt}"`);

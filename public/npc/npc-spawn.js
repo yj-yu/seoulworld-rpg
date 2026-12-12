@@ -19,7 +19,9 @@ background:linear-gradient(160deg,#1b2333f2,#0e131cf5);color:#e5e7eb;box-shadow:
 #koop-me .n b{color:#fff}#koop-me .n i{font-style:normal;font-size:20px;grid-row:1/3}#koop-me .n small{color:#9ca3af}
 #koop-me .b{display:flex;gap:8px;margin-top:12px}#koop-me button{all:unset;cursor:pointer;flex:1;text-align:center;padding:9px 10px;border-radius:10px;font-weight:800;font-size:13px;background:#ffffff14;color:#e5e7eb}
 #koop-me button.y{background:#f8fafc;color:#0b0f16}#koop-me button:hover{filter:brightness(1.12)}body.photo-mode #koop-me{display:none}
-body.mb-touch #koop-me{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:translate(-50%,8px)}body.mb-touch #koop-me.on{transform:translate(-50%,0)}`;
+body.mb-touch #koop-me{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);transform:translate(-50%,8px)}body.mb-touch #koop-me.on{transform:translate(-50%,0)}
+#koop-bd{position:fixed;inset:0;z-index:44;background:#0000;transition:background .3s}#koop-bd.on{background:#00000047}body.photo-mode #koop-bd{display:none}
+#koop-me{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box}body.mb-touch.mb-land #koop-me{bottom:8px;padding:12px 16px 10px}`;
 
 export async function run(G, bs, toast) {
   const npc = await G.ensureNpc();
@@ -52,15 +54,16 @@ export async function run(G, bs, toast) {
     + (n.persona ? `<p class="p" translate="no">${esc(pers(n.persona))}</p>` : '')
     + `<div class="n"><i>🕒</i><b><span>${hh}</span> <span>${esc(AK[meal(b[2], bs.h)] || '외출 중')}</span></b><small><span translate="no">${esc(an.label)}</span> <span>${d < 120 ? '바로 이 근처' : d.toLocaleString() + 'm 앞'}</span></small></div>`
     + `<div class="b"><button type="button" class="y">이 사람으로 살기</button><button type="button">내 모습으로 시작</button></div>`;
-  D.body.appendChild(el);
+  // 8차: 카드는 고를 때까지 기다리는 창이라 뒤를 살짝 어둡게 덮는다 (폰에서 카드가 조이스틱, 버튼과 겹쳐 보이던 것). 바깥을 누르면 이 사람으로 산다
+  const bd = D.createElement('div'); bd.id = 'koop-bd'; bd.append(el); D.body.appendChild(bd);
   let open = true;
   G.ensureUi?.().then(u => u?.addBusy?.(() => open)).catch(() => {});
   D.exitPointerLock?.();
-  requestAnimationFrame(() => el.classList.add('on'));
+  requestAnimationFrame(() => { el.classList.add('on'); bd.classList.add('on'); });
   const close = keep => {
-    if (!open) return; open = false; el.classList.remove('on'); setTimeout(() => { el.remove(); s.remove(); }, 300);
+    if (!open) return; open = false; el.classList.remove('on'); setTimeout(() => { bd.remove(); s.remove(); }, 300); // 카드가 사라지는 0.3초 동안도 뒤를 덮어 둔다 (반쯤 보이는 카드가 버튼과 겹쳐 보이지 않게)
     removeEventListener('keydown', kd, true);
-    if (!keep) void npc.liveAs(void 0); else { toast?.('💡 일과 안내는 화면 아래에, 자동 생활 버튼은 이 사람의 하루를 따라 움직입니다'); setTimeout(() => import(new URL('god/vignette.js', D.baseURI).href).then(m => m.start(n, bs.h)).catch(() => {}), 4000); } // 깃든 하루 첫 장면: 오른쪽 작은 카드, 게임을 멈추지 않고 14초 뒤 저절로 닫힘, 끌 수 있음
+    if (!keep) void npc.liveAs(void 0); else { toast?.('💡 지금 할 일과 다음 할 일은 왼쪽 위 장소 카드에 있어요 (폰은 눌러서 펼치기). 자동 생활 버튼은 이 사람의 하루를 따라 움직입니다'); setTimeout(() => import(new URL('god/vignette.js', D.baseURI).href).then(m => m.start(n, bs.h)).catch(() => {}), 4000); } // 깃든 하루 첫 장면: 오른쪽 작은 카드, 게임을 멈추지 않고 14초 뒤 저절로 닫힘, 끌 수 있음
     if (!matchMedia('(pointer: coarse)').matches) G.renderer?.domElement?.requestPointerLock?.()?.catch?.(() => {});
   };
   // 고르지 않고 움직이거나(30 m) 순간이동, 집,가게에 들어가면 이미 깃든 상태 그대로 받아들인 것으로 보고 닫는다. 예전엔 카드가 수영, 비행, 집 안까지 화면 아래를 계속 가렸다
@@ -69,4 +72,5 @@ export async function run(G, bs, toast) {
   addEventListener('keydown', kd, true);
   const [yes, no] = el.querySelectorAll('button');
   yes.onclick = () => close(true); no.onclick = () => close(false);
+  bd.onclick = e => { if (e.target === bd) close(true); };
 }

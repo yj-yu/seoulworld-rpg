@@ -28,9 +28,11 @@ background:linear-gradient(165deg,#221a35e8,#0e131ceb);color:#e5e7eb;box-shadow:
 #god-vg .tb{position:absolute;left:0;bottom:0;height:2px;width:100%;background:#a78bfa;transform-origin:left;animation:god-vg-t var(--d,14s) linear forwards}@keyframes god-vg-t{to{transform:scaleX(0)}}
 body.mb-touch #god-vg .h{display:none}body.photo-mode #god-vg{display:none}
 /* 폰: 아래쪽 이동 스틱, 버튼 묶음, 기분 표시줄과 캐릭터를 덮지 않게 위치판 바로 아래, 오른쪽 버튼 줄 왼쪽에 작게 */
-body.mb-touch #god-vg{left:auto;right:calc(64px + var(--mb-r,0px));width:min(250px,62vw);bottom:auto;top:calc(92px + var(--mb-t,0px));transform:translateX(8px);padding:9px 10px 8px;max-height:calc(100vh - 400px);max-height:calc(100dvh - 400px);min-height:0;overflow:auto;font-size:11.5px}
+body.mb-touch #god-vg{left:auto;right:calc(64px + var(--mb-r,0px));width:min(250px,62vw);bottom:auto;top:calc(150px + var(--mb-t,0px));transform:translateX(8px);padding:9px 10px 8px;max-height:calc(100vh - 460px);max-height:calc(100dvh - 460px);min-height:0;overflow:auto;font-size:11.5px}
 body.mb-touch #god-vg.on{transform:none}body.mb-touch #god-vg .t{font-size:12px}
-body.mb-land #god-vg{top:calc(10px + var(--mb-t,0px));right:calc(224px + var(--mb-r,0px));max-height:calc(100vh - 185px);max-height:calc(100dvh - 185px)}`;
+body.mb-land #god-vg{top:calc(10px + var(--mb-t,0px));right:calc(274px + var(--mb-r,0px));max-height:calc(100vh - 185px);max-height:calc(100dvh - 185px)}
+/* 8차: 폰 세로는 시계 아래부터(위치판, 시계와 겹치던 것), 가로는 오른쪽 버튼 줄 왼쪽까지. 소원을 펼친 동안은 잠시 숨긴다 */
+body.mb-touch:has(#god-wish:not(.min)) #god-vg{visibility:hidden}`;
 
 let J = null, PY = null, run = null;
 const NEEDV = new Set(['lonely', 'st_work', 'st_money', 'st_family', 'st_health', 'st_study', 'busy', 'low']);

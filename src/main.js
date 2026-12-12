@@ -221,7 +221,7 @@ const ensureAll = () => Promise.all([...[9, 0, 1, 2, 7, 3, 4, 5, 6].map(i => ens
 const togglePhone = once(() => import(/* @vite-ignore */ new URL('phone/phone.js', D.baseURI).href).then(m => m.createPhone({ G: window.__game, assetUrl, THREE: { Group: THREE.Group, Mesh: THREE.Mesh, MeshStandardMaterial: THREE.MeshStandardMaterial, Vector3: THREE.Vector3, CylinderGeometry: THREE.CylinderGeometry, TorusGeometry: THREE.TorusGeometry, BoxGeometry: THREE.BoxGeometry }, toast, safeTeleport, toggleCar, ws: boot.worldStatic }))), phoneT = () => { $('ph') || D.body.classList.add('ph-wait'); return togglePhone().then(p => p.toggle(), () => {}).finally(() => D.body.classList.remove('ph-wait')); }; // 6차 비평: 누르자마자 폰 틀(모듈 오기 전)
 setTimeout(() => import(/* @vite-ignore */ new URL('phone/phone.js', D.baseURI).href).catch(() => {}), 2e4); // 미리 받아 두기
 // 폰 위치판을 누르면 4초 동안 펼쳐 가까운 역, 모드, 해발을 보인다 (한 줄 카드의 세부 정보)
-$('hud').onclick = () => { const h = $('hud'); if (!tch()) return; h.classList.add('xp'); clearTimeout(h.xt); h.xt = setTimeout(() => h.classList.remove('xp'), 4e3); };
+$('hud').onclick = () => { const h = $('hud'); if (!tch()) return; h.classList.add('xp'); clearTimeout(h.xt); h.xt = setTimeout(() => h.classList.remove('xp'), $('hud-me') ? 9e3 : 4e3); };
 map.onSearch = q => { if (map.bigOpen) map.toggleBig(st); openSearch(q); };
 $('menu-btn').onclick = $('mb-menu').onclick = e => { ensureUi().then(u => u.open()); e.currentTarget.blur(); };
 $('mb-search').onclick = () => openSearch(); $('mb-phone').onclick = () => $('phone-btn')?.click(); $('mini').onclick = () => D.body.classList.contains('mb-touch') && map.toggleBig(st);

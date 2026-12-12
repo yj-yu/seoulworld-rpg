@@ -125,6 +125,12 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #npc-ticker.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* 8차: 깃든 시민의 하루(누구, 나이, 일, 지금 일과, 장소, 다음)와 마지막 생각은 장소 카드(#hud) 안 줄로. 폰은 카드를 눌러 펼칠 때만 */
+#hud #hud-me, #hud #hud-th { white-space: normal; overflow: visible; line-height: 1.4; font-size: 11px; color: #fde68a; margin-top: 4px; }
+#hud #hud-me b { color: #fff; }
+#hud #hud-th { color: #e2e8f0; font-style: italic; }
+#hud #hud-me[hidden], #hud #hud-th[hidden] { display: none !important; }
+body:not(.mb-touch) #hud:has(#hud-me:not([hidden])) { width: 260px; max-width: 260px; }
 
 .npc-iv { display: flex; gap: 5px; align-items: center; }
 .npc-iv input {
@@ -212,3 +218,8 @@ body.mb-touch #npc-pill { display: none !important; }
 }
 
 .npc-msg.old { opacity: .55; }
+#hud:not(.xp) :is(#hud-me, #hud-th) { display: none !important; }
+/* 펼친 장소 카드가 길어지면 그 자리의 안내 카드와 말풍선은 잠시 숨기고(9초), 알림은 카드 바로 아래로 (--hudb: public/npc/npc-ui.js) */
+body.mb-touch:has(#hud.xp #hud-me:not([hidden])) :is(#ui-coach, #god-vg, #npc-life, #god-wish:not(.min)) { visibility: hidden !important; }
+body.mb-touch.mb-land:has(#hud.xp #hud-me:not([hidden])) :is(#god-wish, #npc-life-btn, #life-pill) { visibility: hidden !important; }
+body.mb-touch:has(#hud.xp #hud-me:not([hidden])) :is(#toast, #god-wake, #god-q, #seoul-metro-prompt, .nw-here, .gov-chip) { top: var(--hudb, calc(104px + var(--mb-t))) !important; }

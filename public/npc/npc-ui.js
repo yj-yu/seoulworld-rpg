@@ -5,7 +5,7 @@ import { dialectHtml, DIALECT_CSS } from './dialect.js';
 import { regionText } from './regional-citizen.js';
 import { citizenAvatar } from './citizen-avatar.js';
 const meal = (k, h) => k === 'lunch_local' && h < 10 ? 'breakfast_local' : k === 'lunch_local' && h >= 16 ? 'dinner_local' : k; // 식사 칸 이름은 시각으로 (아침 10시 전, 저녁 16시 뒤)
-const { round, max } = Math, D = document;
+const { round, max, atan2 } = Math, D = document;
 export function create(X) {
   const {
     S, T, ui, social, hvr, esc, cls, d2, f, H, el, fmtTpl, fmtClk, fmtA, HONORIFIC_REGISTERS, NemotronBridge, selectHonorificRegister,
@@ -109,7 +109,7 @@ export function create(X) {
     const L = ui.lv, g = G();
     // 조용한 호출(시작 빙의, 이어하기)이 이미 깃든 같은 시민을 다시 부르면 아무것도 안 한다. 예전엔 토글로 풀려서 시작하자마자 '하루를 마치고 돌아왔어요'가 떴다
     if (life && quiet && n && life.n.uuid === n.uuid) return;
-    if (life) { const was = life; life = null; S.simClockH = null; try { localStorage.removeItem(lifeKey); } catch {} cls(tickerEl, 'show', 0);
+    if (life) { const was = life; life = null; S.simClockH = null; try { localStorage.removeItem(lifeKey); } catch {} cls(tickerEl, 'show', 0); hudMe(1);
       lx?.end(); lx = null; // 돌아올 때 스카이 슈트는 비행 중일 때만 (슈트는 탈것처럼 비행에만 입는다. 예전 저장값 suit 때문에 시작부터 슈트를 입던 버그)
       g?.avatar?.apply(ldJ(L.ak) || { face: 1, mouth: 1 }, false); g?.setSkinMode?.(g?.st?.mode === 'fly' ? 'suit' : 'avatar', true);
       if (was.n === n || !n) { void bodyTo('me'); onToast?.(fmtTpl(L.end, [was.n.displayName])); render(); return; } }
@@ -138,8 +138,15 @@ export function create(X) {
     const hm = n.anchors.home; if (!quiet) { void g?.teleport?.(toX(hm.lon), toZ(hm.lat)); onToast?.(fmtTpl(L.go, [n.displayName, hm.label])); closeDrawer(); }
     render();
   }
+  // 한 줄 "다음": 갈 만한 소원 장소(2 km 안) > 지금 일과(위 줄에 이미 있음) > 일과를 마쳤으면 가장 낮은 욕구. 거리와 방향, 멀면 탈것 (7차 비평)
+  function nextLine(g, px, pz, slotDone, dir) {
+    const L = ui.lv, w = g?.wishAt, sp = s => `<span>${esc(s)}</span>`;
+    if (L.nx && w && Number.isFinite(w.x)) { const d = round(d2(w.x, w.z, px, pz)); if (d <= 2000) return `<br>${sp(L.nx)}: ${sp(L.nxW)} <span translate="no">${esc(w.label || '')}</span> ${d}m ${dir(w.x, w.z)}${d > 1200 ? ', ' + sp(L.nxFar) : ''}`; }
+    const N = g?.life?.state?.n; if (!L.nx || !slotDone || !N) return '';
+    const lo = Object.keys(L.nxN || {}).filter(k => N[k] < 50).sort((a, b) => N[a] - N[b])[0];
+    return lo ? `<br>${sp(L.nx)}: ${sp(L.nxN[lo])}` : '';
+  }
   function lifeStep(dt, px, pz) {
-    // 공유 안내판은 동행 길찾기에만 쓴다. 빙의 중에는 서랍에서 일과를 확인한다.
     cls(tickerEl, 'show', 0);
     const L = ui.lv, n = life.n, h = S.simClockH = ((S.simClockH ?? effH()) + dt / SECONDS_PER_HOUR) % 24, b = planAt(n, h), ti = todIdx(h), g = G();
     const today = syncDay(life, h);
@@ -149,7 +156,7 @@ export function create(X) {
     const an = n.anchors[b[3]] || n.anchors.home, tx = toX(an.lon), tz = toZ(an.lat), d = round(d2(tx, tz, px, pz)), k = b[0] + b[2];
     life.atBed = life.sleeping && d <= 45;
     if (k !== life.k) { life.k = k; if (!life.done.has(k)) onToast?.(fmtTpl(L.now, [fmtClk(h), ui.ak[meal(b[2], b[0])] || b[2], an.label])); }
-    const ak = ui.ak[meal(b[2], b[0])] || b[2];
+    const dir = (x, z) => ui.rd.dirs[round(((atan2(x - px, pz - z) * 57.3 + 360) % 360) / 45) & 7], ak = ui.ak[meal(b[2], b[0])] || b[2];
     const pay = (xp, won, m, mt, la, lo) => {
       // 경험치는 신에게, 돈은 지금 몸의 지갑으로 (quests 모듈을 거쳐야 메모리 값과 저장값이 어긋나지 않는다)
       g?.ensureQuests?.().then(q => q?.addXp?.(xp, won), () => {});
@@ -170,7 +177,24 @@ export function create(X) {
     if (effW() === NK[26] && nr && nr < 2.6 && !(life.um ||= new Set()).has(nb.npc.uuid)) {
       const m = nb.npc; life.um.add(m.uuid); pAff.set(m.uuid, cl((pAff.get(m.uuid) || 0) + .15, 0, 1)); pay(15, 0, m, L.umem); onToast?.(fmtTpl(L.um, [m.displayName]));
     }
+    // 8차: 화면 아래 띠(#npc-ticker)는 폰에서 조이스틱과 버튼을 덮어 없앴다. 같은 내용은 장소 카드(#hud) 안 한 줄로 옮긴다
+    //   (장소 카드를 눌러 펼칠 때만). 0.5초마다, 글이 바뀔 때만 고친다
+    if ((life.hT = (life.hT || 0) - dt) > 0) return; life.hT = .5;
+    const me = hudMe(); if (!me) return;
+    const ht = fmtTpl(L.tk, [esc(n.displayName), n.age, esc(occOf(n)), fmtClk(h), esc(ak), esc(an.label), life.done.has(k) ? L.ok : d + 'm ' + dir(tx, tz)])
+      + (life.q ? '<br>' + fmtTpl(L.qtk, [esc(life.q.m.displayName), esc(life.q.l), round(d2(life.q.x, life.q.z, px, pz)) + 'm ' + dir(life.q.x, life.q.z)]) : nextLine(g, px, pz, life.done.has(k), dir));
+    if (me.dataset.h !== ht) { me.dataset.h = ht; me.innerHTML = ht; }
+    me.hidden = false; hudB();
   }
+  // 장소 카드 안 '지금 이 사람' 줄 (#hud-me). 띠를 지울 때 함께 지운다
+  function hudMe(off) {
+    const hud = D.getElementById('hud'); let me = D.getElementById('hud-me');
+    if (off) { me?.remove(); return null; }
+    if (!me && hud) { me = D.createElement('div'); me.id = 'hud-me'; me.className = 'sub'; me.hidden = true; hud.append(me); if (!hud.dataset.hb) { hud.dataset.hb = 1; hud.addEventListener('click', () => requestAnimationFrame(hudB)); globalThis.ResizeObserver && new ResizeObserver(hudB).observe(hud); } }
+    return me;
+  }
+  // 펼친 장소 카드 바로 아래 자리 (알림이 카드에 가리지 않게). 글이 한 줄 늘어도 겹치지 않게 한 줄(16 px) 더 띄운다
+  function hudB() { const hud = D.getElementById('hud'); if (hud?.classList.contains('xp')) D.body.style.setProperty('--hudb', round(hud.getBoundingClientRect().bottom + 24) + 'px'); }
 
   // 브라우저 내장 AI (tier3, 선택 기능): 고른 사람만 public/llm/npc-llm.js와 모델을 받는다. 준비 전에는 미리 써둔 대사로 대답한다.
   const LM = 'tier3', lmKey = KEY + '.llm', lmMod = () => import(/* @vite-ignore */ new URL('llm/npc-llm.js', D.baseURI).href);

@@ -27,6 +27,7 @@
 #sw-list>[data-c=o]::before{content:'🌐'}
 #sw-list>div::before{content:'⚠️'}
 #sw-list>[data-c=e]::before{content:'🗺️'}
+#sw-list>[data-g]{min-height:40px;box-sizing:border-box;font-size:13.5px;font-weight:800;color:#bbf7d0;background:rgba(34,197,94,.14);border-color:rgba(74,222,128,.42)}#sw-list>[data-g]:hover{background:rgba(34,197,94,.28)}#sw-list>[data-g].er{color:#fecaca;background:rgba(239,68,68,.16);border-color:rgba(248,113,113,.45)}#sw-list>[data-g].er::before{content:'⚠️'}
 #sw-list>nav{flex-wrap:wrap;gap:5px;padding:7px 9px;margin-bottom:3px;background:rgba(15,23,42,.58);border:1px solid rgba(125,211,252,.22);cursor:default}
 #sw-list>nav::before{content:none}
 #sw-list>nav>b{flex:none;font-size:11px;font-weight:800;color:#7dd3fc;margin-right:2px}

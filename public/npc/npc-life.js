@@ -57,7 +57,7 @@ export async function create({ g, ui, coll, toast, find, active }) {
   btn.style.cssText = 'position:fixed;left:12px;bottom:176px;z-index:7;pointer-events:auto;padding:4px 10px;border-radius:99px;border:0;cursor:pointer;color:#fff;background:#6d28d9b3;font:700 11px system-ui,sans-serif;box-shadow:0 3px 10px #0004';
   th.style.cssText = 'max-width:min(420px,86vw);padding:8px 14px;border-radius:18px;color:#1f2937;background:#fffffff0;box-shadow:0 4px 14px #0003;opacity:0;transition:opacity .4s';
   D.body.append(box, btn);
-  const bs = D.createElement('style'); bs.textContent = 'body.mb-touch #npc-life-btn{left:8px!important;bottom:calc(env(safe-area-inset-bottom,0px) + 244px)!important}body.mb-touch.mb-land #npc-life-btn{bottom:calc(env(safe-area-inset-bottom,0px) + 194px)!important}body.photo-mode #npc-life-btn{display:none}'; D.head.append(bs);
+  const bs = D.createElement('style'); bs.textContent = 'body.mb-touch #npc-life-btn{left:8px!important;bottom:calc(env(safe-area-inset-bottom,0px) + 244px)!important}body.mb-touch.mb-land #npc-life-btn{bottom:calc(env(safe-area-inset-bottom,0px) + 194px)!important}body.photo-mode #npc-life-btn{display:none}body:has(#toast[style*="opacity: 1"]) #npc-life,body.mb-touch:has(#hud.xp) #npc-life,body.mb-touch:has(:is(#god-vg,#god-q,#god-wake,#god-me-peek,#city-quiz,#koop-me)) #npc-life{visibility:hidden}'; D.head.append(bs);
   let on = false, last = null, hT = 0, tT = 0, tk = '', pick = 0;
   const U = p => new URL(p, D.baseURI).href;
   const NAV = await import(U('nav/nav.js')), W = NAV.walker(g);
@@ -94,7 +94,41 @@ export async function create({ g, ui, coll, toast, find, active }) {
     return fill(pool[pick++ % pool.length], v);
   };
 
-  const say = t => { th.textContent = '💭 ' + t; th.style.opacity = 1; hT = 4; tT = 30; };
+  // 8차: 생각 말풍선은 버튼, 조이스틱, 알약, 카드를 덮지 않는 자리에만 띄운다. 폰은 왼쪽 아래 알약 줄 바로 위, PC는 가운데 아래.
+  //   빈자리가 없으면 띄우지 않고, 마지막 생각은 늘 장소 카드(#hud) 안 줄(#hud-th)에 남긴다 (폰은 카드를 눌러 펼치면 보인다)
+  //   폰에서 옆 카드(깃든 하루 장면, 성격 문항, 권능 카드, 소개 카드)나 알림이 떠 있는 동안은 CSS로 바로 숨긴다 (위 bs)
+  const tch = () => D.body.classList.contains('mb-touch');
+  const paints = (e, cs) => { const m = cs.backgroundColor.match(/[\d.]+/g); return (m && (m.length > 3 ? +m[3] : 1) > .05) || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0 || /^(IMG|svg|VIDEO)$/.test(e.tagName); };
+  const obst = () => { // 화면에 떠 있는 상자들 (스스로 칠하지 않는 틀은 칠해진 자식들)
+    const out = [], vw = innerWidth, vh = innerHeight;
+    const walk = (e, d, fx) => {
+      if (e === box || /^(CANVAS|SCRIPT|STYLE|LINK)$/.test(e.tagName) || d > 9) return;
+      const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < .05) return;
+      const f = fx || cs.position === 'fixed' || cs.position === 'absolute';
+      if (f) { const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) { if (!fx) return; } else if (paints(e, cs) && !(r.width >= vw * .9 && r.height >= vh * .9)) { out.push(r); return; } }
+      for (const c of e.children) walk(c, d + 1, f);
+    };
+    for (const c of D.body.children) walk(c, 0, false);
+    return out;
+  };
+  const free = () => { const a = th.getBoundingClientRect(); if (a.top < 4 || a.left < 0 || a.right > innerWidth || a.bottom > innerHeight) return false; return !obst().some(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2); };
+  const place = () => {
+    const bs = box.style;
+    if (tch()) {
+      const tops = ['god-wish', 'npc-life-btn', 'life-pill', 'mb-stick'].map(i => D.getElementById(i)).filter(e => e?.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })).map(e => e.getBoundingClientRect().top).filter(t => t > 0);
+      // 소원 알약은 늦게 뜨거나 비었다가 자라므로, 없어도 그 자리(자동 생활 단추 위 30 px 띄운 한 줄)를 비워 둔다
+      const bt = btn.getBoundingClientRect().top; if (bt > 0) tops.push(bt - 42);
+      const top = tops.length ? Math.min(...tops) : innerHeight - 200;
+      Object.assign(bs, { left: '8px', transform: 'none', alignItems: 'flex-start', bottom: Math.round(innerHeight - top + 8) + 'px' });
+      th.style.maxWidth = Math.round(Math.min(260, innerWidth * .62)) + 'px';
+    } else { Object.assign(bs, { left: '50%', transform: 'translateX(-50%)', alignItems: 'center', bottom: '164px' }); th.style.maxWidth = 'min(420px,86vw)'; }
+    return free();
+  };
+  const hudTh = t => { const hud = D.getElementById('hud'); let e = D.getElementById('hud-th'); if (!e && hud) { e = D.createElement('div'); e.id = 'hud-th'; e.className = 'sub'; hud.append(e); } if (e) e.textContent = t; };
+  let chkT = 0;
+  const show = t => { th.textContent = t; hudTh(t); th.style.opacity = place() ? 1 : 0; chkT = .2; };
+  box.say = t => say(t); // 검사용 (scripts/ui-overlap-check.mjs)
+  const say = t => { show('💭 ' + t); hT = 4; tT = 30; };
   const W2 = J.will, O0 = () => g.manifest?.origin, xz = a => { const O = O0(); return a && O ? { x: (+a.lon - O.lon) * O.kx, z: -(+a.lat - O.lat) * O.kz } : null; };
   // 길을 못 찾은 목적지는 잠시 제외한다. 실패한 횟수만으로 건너편으로 순간 이동하지 않는다.
   function abandon(me) {
@@ -201,9 +235,10 @@ export async function create({ g, ui, coll, toast, find, active }) {
       // 생각 말풍선: 30초마다, 또는 일과가 바뀌면 바로. 3초 뒤 사라진다 (자동 생활 중에는 지금 하는 일의 이유)
       if ((tT -= dt) <= 0 || tk !== k) {
         if (tk !== k) { pick = (n.uuid.charCodeAt(0) + ~~b[0]) % 7; if (tk && task && task.ph !== 'do') { W.stop(); task = null; WL.cur = null; decT = 0; } } // 일과가 바뀌면 지난 일과의 일은 내리고 바로 다시 고른다 (새 이유를 말풍선에)
-        tk = k; tT = 30; th.textContent = '💭 ' + think(c); th.style.opacity = 1; hT = 3;
+        tk = k; tT = 30; show('💭 ' + think(c)); hT = 3;
       }
       if (hT > 0 && (hT -= dt) <= 0) th.style.opacity = 0;
+      else if (hT > 0 && +th.style.opacity && (chkT -= dt) <= 0) { chkT = .2; if (!free()) th.style.opacity = 0; } // 떠 있는 동안 창이나 카드가 열리면 바로 숨긴다
       if (task?.chat && (st.mode !== 'walk' || !task.chat.present(active()))) {
         abandon(task); th.style.opacity = 0; hT = 0;
       }
@@ -232,6 +267,6 @@ export async function create({ g, ui, coll, toast, find, active }) {
         WL.cur = q; W.stop(); void start(q, c);
       }
     },
-    end() { go(false); removeEventListener('keydown', kd, true); removeEventListener('pointerdown', pd, true); box.remove(); btn.remove(); bs.remove(); },
+    end() { go(false); removeEventListener('keydown', kd, true); removeEventListener('pointerdown', pd, true); box.remove(); btn.remove(); bs.remove(); D.getElementById('hud-th')?.remove(); },
   };
 }

@@ -64,9 +64,9 @@ export function createSearchManager({ manifest, st, teleport, onToast, bridges, 
     )));
   };
 
-  const go = async (i, src) => {
+  const go = async (i, src, ns) => {
     set(0); const [a, o] = ll(i[3], i[4]);
-    stg([[...i.slice(0, 5), '최근'], ...stg().filter(r => r[0] !== i[0])].slice(0, 6));
+    ns || stg([[...i.slice(0, 5), '최근'], ...stg().filter(r => r[0] !== i[0])].slice(0, 6));
     await teleport(i[3], i[4], i[0], a, o);
     return { ok: true, lat: a, lon: o, label: i[0], source: src };
   };
@@ -83,7 +83,7 @@ export function createSearchManager({ manifest, st, teleport, onToast, bridges, 
       : [...(!q && tab === 'a' ? stg() : []), ...find(q, tab), ...(q[1] ? nom : [])];
     if (ai >= vw.length) ai = 0;
     const nav = (a, k, h, cls = '') => `<nav${cls}><b>${h}</b>${a.map((j, i) => `<button data-${k}=${i}>${j[0]}</button>`).join('')}</nav>`; // 머리글은 글자로 (CSS content는 영어로 바뀌지 않음)
-    ls.innerHTML = (q ? '' : nav(QUICK_JUMPS, 'q', '✨ 서울 명소') + nav(KOREA_QUICK_JUMPS, 'k', '🌏 수도권,전국', ' class=kr'))
+    ls.innerHTML = (q ? '' : '<button data-g=1>내 위치로 가기</button>' + nav(QUICK_JUMPS, 'q', '✨ 서울 명소') + nav(KOREA_QUICK_JUMPS, 'k', '🌏 수도권,전국', ' class=kr'))
       + (e && !e.ok ? `<div><b>${ds.oob}</b></div>`
         : vw.map((i, k) => fmt(SR.row, { a: k === ai ? ' class=a' : '', c: i[2], i: k, n: esc(i[0]), s: esc(i[1]), t: i[5] || '', d: dist(i).toFixed(1) })).join('') || (q ? '<p>검색 결과가 없어요. 네이버,카카오,구글 지도 URL이나 좌표를 붙여넣어 보세요</p>' : ''));
     return e;
@@ -109,10 +109,25 @@ export function createSearchManager({ manifest, st, teleport, onToast, bridges, 
     const e = parseExternalMapInput(txt), i = e ? e.ok && [e.label, e.source, 'a', ...xz(e.lat, e.lon)] : find(txt, 'a')[0];
     return i ? go(i, e?.source || 'offline') : (e && onToast(ds.oob), e || { ok: false });
   };
+  // 📍 내 위치로 가기: 기기 GPS 한 번 (정밀도 낮게, 10초). 좌표는 이 기기 안에서 순간이동에만 쓰고 보내거나 기록하거나 최근 목록에 남기지 않는다
+  const gps = () => {
+    const G = navigator.geolocation, T = onToast, M = ['내 위치를 찾는 중이에요', '내 위치가 대한민국 밖이라 갈 수 없어요', '위치 권한이 꺼져 있어요. 브라우저 설정에서 허용하면 내 위치로 갈 수 있어요', '내 위치를 찾지 못했어요. 잠시 뒤 다시 해 보세요', '내 위치를 찾는 데 시간이 너무 걸렸어요. 다시 해 보세요', '내 위치로 가기'];
+    // 폰에서는 창이 열린 동안 알림이 뒤로 밀리므로 단추 글자로도 바로 알린다 (4초 뒤 되돌림)
+    const say = (k, er) => { const b = ls.querySelector?.('[data-g]'); if (b) { b.textContent = M[k]; b.className = er ? 'er' : ''; if (er) setTimeout(() => b.isConnected && (b.textContent = M[5], b.className = ''), 4e3); } if (er) T(M[k], true); };
+    if (!G) return say(3, 1);
+    say(0);
+    G.getCurrentPosition(async p => {
+      const a = p.coords.latitude, o = p.coords.longitude;
+      if (!inKorea(a, o)) return say(1, 1);
+      if (streamer?.enableKorea && !streamer.korea) { map.extendKorea?.(await streamer.enableKorea()); syncPool(); }
+      go(['내 위치', '', 'e', ...xz(a, o)], 'gps', 1);
+    }, e => say(e?.code === 1 ? 2 : e?.code === 3 ? 4 : 3, 1), { enableHighAccuracy: false, timeout: 1e4, maximumAge: 6e4 });
+  };
   rt.onclick = e => {
     const b = e.target.closest('button'), d = b?.dataset, q = d?.k ? KOREA_QUICK_JUMPS[d.k] : d?.q && QUICK_JUMPS[d.q];
     if (d?.t) tab = d.t, ai = 0, tb.className = '', (tb = b).className = 'on', draw(), inp.focus();
     else if (d?.i) go(vw[d.i]);
+    else if (d?.g) gps();
     else if (q) go([q[0], '', 'l', ...xz(q[1], q[2])]);
     else if (d?.q) {
       const t = `${ct} ${nv.href}`, v = inp.value, fb = () => { inp.value = t; inp.select(); doc.execCommand('copy'); inp.value = v; };

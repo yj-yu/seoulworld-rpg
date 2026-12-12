@@ -1516,10 +1516,13 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   // [BLDG-A] V58 kerb lane polyline through a point (x, z) for traffic heading yaw: the nearest regional edge heading that way (rankEdge),
   //   then straight on (within 45 degrees, not the way back, c <= 5) back `back` m over the edges ending where it starts and on `fwd` m,
   //   the kerb lane (laneOffset of the last lane) every 5 m, upstream first; null without such an edge
+  //   [BLDG-A] V61 upstream, where no edge goes straight on (a road starting at a T junction: Busan Seomyeon fuel-stations-osm:1367 traced
+  //   only 55 to 85 m, so with the player looking at the forecourt no point of it was out of view or START_FAR away and no car came), the
+  //   trace goes on round the corner along the straightest edge turning in (cosine over -0.3, so up to about 107 degrees)
   const kerbLane = (x, z, yaw, back, fwd) => {
     const r = rankEdge(x, z, yaw); if (!r) return null;
     const ok = c => c && !c.dead && !c.ys && c.c <= 5, kl = (e, s) => rwCtx.at(e, s, laneOffset(e, laneCount(e) - 1, 1.9, s));
-    const prev = e => { let b = null, bd = 0.7; eachNear(edgeBuckets, Mfloor(e.pts[0] / 250), Mfloor(e.pts[1] / 250), id => { const c = edges[id]; if (ok(c) && c.v === e.u && c.u !== e.v && c !== e) { const d = c.dx1 * e.dx0 + c.dz1 * e.dz0; if (d > bd) { bd = d; b = c; } } }, 1); return b; };
+    const prev = e => { let b = null, bd = 0.7, t = null, td = -0.3; eachNear(edgeBuckets, Mfloor(e.pts[0] / 250), Mfloor(e.pts[1] / 250), id => { const c = edges[id]; if (ok(c) && c.v === e.u && c.u !== e.v && c !== e) { const d = c.dx1 * e.dx0 + c.dz1 * e.dz0; if (d > bd) { bd = d; b = c; } else if (d > td) { td = d; t = c; } } }, 1); return b || t; };
     const next = e => { let b = null, bd = 0.7; for (const id of nodes[e.v]?.[3] || []) { const c = edges[id]; if (ok(c) && c.v !== e.u && c !== e) { const d = e.dx1 * c.dx0 + e.dz1 * c.dz0; if (d > bd) { bd = d; b = c; } } } return b; };
     const B = [], F = [];
     for (let e = r[0], s = r[1], left = back, k = 0; e && left > 0 && k < 20; k++) { for (; s >= 0 && left > 0; s -= 5, left -= 5) B.push(kl(e, s)); const p = prev(e); if (!p) break; e = p; s = p.L + s; }
