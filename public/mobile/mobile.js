@@ -26,7 +26,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   let lowSpecActive = false, lowSpecReason = '', disposed = false, lookDrag = null, pinchDist = 0;
   let boostHeld = false, jumpHeld = false, descendHeld = false, fpsT = 0, fpsN = 0, lowStreaks = 0, grace = 2, lastSig = '';
   const getGpu = () => (gpuCache ||= detectMobileGpuInfo(renderer));
-  const L = { x: 0, y: 0, id: null }, pinch = new Map(), vKeys = new Set();
+  const L = { x: 0, y: 0, id: null }, pinch = new Map(), vKeys = new Set(), held = new Map();
 
   const setKey = (code, on) => {
     if (!keys) return;
@@ -36,7 +36,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   const clearVirtualInputs = () => {
     L.x = L.y = pinchDist = 0; L.id = lookDrag = null; pinch.clear();
     boostHeld = jumpHeld = descendHeld = false;
-    for (const b of [btnBoost, btnJump, btnDescend]) b.classList.remove('held');
+    for (const [btn, fingers] of held) { fingers.clear(); btn.classList.remove('held'); }
     for (const c of vKeys) keys?.delete(c);
     vKeys.clear();
     LKnob.style.transform = '';
@@ -104,8 +104,19 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   onTap(btnSubway, () => subway?.toggleModal?.());
 
   const bindHold = (btn, set, code) => {
-    const end = e => { e?.stopPropagation?.(); set(false); btn.classList.remove('held'); setKey(code, false); };
-    btn.onpointerdown = e => { e.stopPropagation(); e.preventDefault(); buzz(); set(true); btn.classList.add('held'); setKey(code, true); cap(btn, e.pointerId); };
+    const fingers = new Set();
+    held.set(btn, fingers);
+    const end = e => {
+      e.stopPropagation();
+      if (!fingers.delete(e.pointerId) || fingers.size) return;
+      set(false); btn.classList.remove('held'); setKey(code, false);
+    };
+    btn.onpointerdown = e => {
+      if (!enabled) return;
+      e.stopPropagation(); e.preventDefault(); cap(btn, e.pointerId);
+      fingers.add(e.pointerId);
+      if (fingers.size === 1) { buzz(); set(true); btn.classList.add('held'); setKey(code, true); }
+    };
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, end);
   };
   bindHold(btnBoost, v => { boostHeld = v; }, 'ShiftLeft');
@@ -141,24 +152,33 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
   };
 
   const applyLookDelta = (dx, dy) => { if (!st) return; const k = st.sens || 1; st.camYaw -= dx * .0046 * k; st.camPitch = Mn(1.45, Mx(-.6, st.camPitch + dy * .0038 * k * (st.invY ? -1 : 1))); st.lastMouse = performance.now(); };
+  // 손가락 수가 바뀌면 현재 위치에서 새로 시작한다. 확대 뒤 한 손가락만 남아도 즉시 시점을 돌릴 수 있다.
+  const resetLook = () => {
+    lookDrag = null; pinchDist = 0;
+    if (pinch.size === 1) lookDrag = pinch.values().next().value;
+    if (pinch.size === 2) {
+      const [a, b] = pinch.values();
+      pinchDist = Mh(a.x - b.x, a.y - b.y);
+    }
+  };
   lookZone.onpointerdown = e => {
     if (!enabled) return;
-    pinch.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pinch.size === 2) { const [a, b] = [...pinch.values()]; pinchDist = Mh(a[0] - b[0], a[1] - b[1]); lookDrag = null; }
-    else if (pinch.size === 1) lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    resetLook();
     cap(lookZone, e.pointerId);
   };
   lookZone.onpointermove = e => {
-    if (!enabled) return;
-    if (pinch.has(e.pointerId)) pinch.set(e.pointerId, [e.clientX, e.clientY]);
+    const finger = pinch.get(e.pointerId);
+    if (!enabled || !finger) return;
+    if (lookDrag === finger) applyLookDelta(e.clientX - finger.x, e.clientY - finger.y);
+    finger.x = e.clientX; finger.y = e.clientY;
     if (pinch.size === 2 && st) {
-      const [a, b] = [...pinch.values()], d = Mh(a[0] - b[0], a[1] - b[1]);
+      const [a, b] = pinch.values(), d = Mh(a.x - b.x, a.y - b.y);
       if (pinchDist > 4 && d > 4) st.camDist = Mn(st.mode === 'walk' ? 40 : 120, Mx(2.5, st.camDist * (pinchDist / d)));
-      pinchDist = d; return;
+      pinchDist = d;
     }
-    if (lookDrag?.id === e.pointerId) { applyLookDelta(e.clientX - lookDrag.x, e.clientY - lookDrag.y); lookDrag.x = e.clientX; lookDrag.y = e.clientY; }
   };
-  const endLook = e => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchDist = 0; if (lookDrag?.id === e.pointerId) lookDrag = null; };
+  const endLook = e => { if (pinch.delete(e.pointerId)) resetLook(); };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) lookZone.addEventListener(ev, endLook);
 
   const topBtn = D.getElementById('touch-btn');
@@ -217,7 +237,7 @@ export function createMobileTouch({ renderer, sun, env, st, keys, vehicles, subw
 
   const onVis = () => D.hidden && clearVirtualInputs(), onCq = () => qT == null && setEnabled(cq.matches, true), onTop = () => { toggle(); topBtn?.blur(); };
   // 안전장치: 손가락이 하나도 안 남았는데 조이스틱이나 버튼이 눌린 채면 놓는다 (pointerup을 놓친 기기에서 혼자 걷던 문제)
-  const onTE = e => { if (!e.touches.length && (L.id !== null || vKeys.size)) clearVirtualInputs(); };
+  const onTE = e => { if (!e.touches.length && (L.id !== null || vKeys.size || pinch.size || boostHeld || jumpHeld || descendHeld)) clearVirtualInputs(); };
   addEventListener('touchend', onTE, true); addEventListener('touchcancel', onTE, true);
   addEventListener('resize', syncClasses); addEventListener('blur', clearVirtualInputs); D.addEventListener('visibilitychange', onVis);
   cq.addEventListener?.('change', onCq); topBtn?.addEventListener('click', onTop);
