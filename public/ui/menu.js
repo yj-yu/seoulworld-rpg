@@ -25,13 +25,13 @@ export function createUi({ st, keys, env, map, toast, safeTeleport, nearestRoad,
   }
   // 맥/PC 앱은 따로 고르지 않았으면 최고화질로 시작하고, 끊기면 아래 자동 규칙이 한 단계씩 낮춘다
   if (s.q) env.setQuality(s.q); else if (window.__koopApp === 'desktop') env.setQuality('ultra');
-  // 화질 자동: 4초 넘게 초당 26프레임 밑이면 한 단계 낮춘다 (올리지는 않는다)
-  let slow = 0, slowSaid = 0;
+  // 자동에서만 해상도를 먼저 낮춘다. 10초 이상 여유가 있으면 원래 해상도로 복귀.
+  let slowSaid = 0;
   setInterval(() => {
-    const f = window.__fps, cur = env.perf?.quality;
-    if (s.q || D.hidden || !f || st.fpsCap || cur === 'low') return void (slow = 0);
-    if (f < 26 ? ++slow < 2 : (slow = 0, 1)) return;
-    slow = 0; env.setQuality(cur === 'ultra' ? 'high' : cur === 'high' ? 'med' : 'low'); if (!slowSaid++) toast('⚙️ 화면이 끊겨 화질을 한 단계 낮췄습니다 (메뉴, 설정)'); // 알림은 한 번만
+    if (!env.sampleFps?.(s.q || D.hidden || st.fpsCap ? 0 : window.__fps)) return;
+    const cur = env.quality;
+    if (cur === 'low') return;
+    env.setQuality(cur === 'ultra' ? 'high' : cur === 'high' ? 'med' : 'low', true); if (!slowSaid++) toast('⚙️ 화면이 끊겨 화질을 한 단계 낮췄습니다 (메뉴, 설정)'); // 알림은 한 번만
   }, 2e3);
   apply();
 

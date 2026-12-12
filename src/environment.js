@@ -14,6 +14,31 @@ const G = {
   night: [0, .72, 0, 0, .76, .58],
 };
 
+// 2초마다 한 번. 프레임별 통계 정렬이나 추가 렌더 없이 부하가 계속될 때만 화질 단계를 낮춘다.
+export function adaptiveDpr(renderer) {
+  let slow = 0, fast = 0, base = 0;
+  return {
+    set(ratio, automatic) {
+      slow = fast = 0;
+      const cap = automatic && base ? renderer.getPixelRatio() : Infinity;
+      base = ratio > cap ? ratio : 0;
+      if (ratio < cap) renderer.setPixelRatio(ratio);
+    },
+    sample(fps) {
+      slow = fps > 0 && fps < 26 ? slow + 1 : 0;
+      fast = fps >= 42 ? fast + 1 : 0;
+      if (base && fast >= 5) { renderer.setPixelRatio(base); base = 0; }
+      if (slow < 2) return false;
+      slow = 0;
+      const r = renderer.getPixelRatio();
+      if (base || r <= .85) return true;
+      base = r;
+      renderer.setPixelRatio(Math.max(.85, r * .85));
+      return false;
+    },
+  };
+}
+
 export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, hemi, streamer, overviewMaterial, landmarks = null, onToast, here = null }) {
   let qTok = 0, todIndex = 0, cutaway = false, qualityIdx = 0, envRT = null, disposed = false;
   const skyglow = { value: 0 }, hAmt = { value: .08 }, ovc = { value: 0 };
@@ -147,10 +172,11 @@ export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, h
     return cutaway;
   }
 
-  function setQuality(level) {
+  const dpr = adaptiveDpr(renderer);
+  function setQuality(level, automatic = false) {
     const idx = QO.indexOf(level); qualityIdx = idx >= 0 ? idx : 0;
     const q = QO[qualityIdx], sm = q === 'ultra' ? 4096 : q === 'high' ? 2048 : 1024;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [1.5, 1.15, .85, 2][qualityIdx]));
+    dpr.set(Math.min(window.devicePixelRatio || 1, [1.5, 1.15, .85, 2][qualityIdx]), automatic);
     // 그림자를 켜고 끄면 모든 재질의 셰이더가 바뀐다. 바뀐 셰이더를 먼저 비동기로 컴파일한 뒤 적용해 한 프레임에 수십 개를 컴파일하는 멈춤을 막는다.
     const sh = q !== 'low', tok = ++qTok, sw = v => { renderer.shadowMap.enabled = sun.castShadow = v; }, go = () => {
       if (tok !== qTok) return; sw(sh);
@@ -191,8 +217,9 @@ export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, h
     fts[ftIdx] = dt * 1e3; ftIdx = (ftIdx + 1) % BUF; if (ftCount < BUF) ftCount++;
     if ((sunT += dt) > (sunAt && sunAt.lat == null ? 2 : 30)) { sunT = 0; sunCheck(); } // 시작 때 위치가 아직 없으면 2초마다
     const now = performance.now(); if (now - lastHud < 350) return;
-    lastHud = now; computePct(); refreshPerf();
+    lastHud = now;
     if (perfVis && hudEl) {
+      refreshPerf();
       const cs = P.chunks, zh = cs?.zeroHitch;
       hudEl.innerHTML = `<b>⚡ PERF (F3)</b>, ${QL[P.quality]}, ${P.tod}<br>FPS: <b>${P.fps}</b> (p95 ${P.p95}, p99 ${P.p99} ms)<br>Draw Calls: <b>${P.calls}</b> / 220 (목표 ≤120), Tris: ${(P.triangles / 1e3).toFixed(0)}k<br>`
         + (cs ? `Chunks: N:${cs.near} M:${cs.mid} / ${cs.totalChunks} (Q:${cs.queued}, C:${cs.commitQueueLen ?? 0}${zh ? ` ${zh.lastCommitMs}ms` : ''})<br>DEM: ${cs.terrainLoaded ?? 0}/${cs.terrainTotal ?? 0}, Streamed: ${(cs.bytesFetched / 1024).toFixed(0)} KB, HLOD: ${cs.hlodBlocks}<br>` : '')
@@ -210,6 +237,7 @@ export function createEnvironment({ renderer, scene, camera, sky, sun, sunDir, h
   applyTod(0);
   return {
     applyTod, cycleTod, setOvercast, toggleCutaway, setQuality, cycleQuality, togglePerf, recordFrame, dispose,
+    sampleFps: dpr.sample, get quality() { return QO[qualityIdx]; },
     syncLandmarks: () => { landmarks?.setTod?.(curP || TOD_PRESETS[todIndex]); landmarks?.setCutaway?.(cutaway); },
     get tod() { return TOD_PRESETS[todIndex].id; },
     get sun() { return sunAt; },
