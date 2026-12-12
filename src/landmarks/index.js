@@ -875,6 +875,7 @@ const HERO_REGIONS = {
   'gocheok-dome': loadWest,
   'botanic-greenhouse': loadWest,
   'dream-forest-tower': loadNortheast,
+  'wangsimni-station': loadNortheast,
   'seoul-forest': loadNortheast,
   'seongsu-towers': loadNortheast,
 };
@@ -1379,6 +1380,9 @@ export function createLandmarkManager({
     }
     for (const e of fars) e.farMesh.geometry.dispose();
     const mT = tex(n, 4), idT = tex(n, 1, 1), MD = mT.image.data, ids = idT.image.data;
+    // tex()는 모든 원소를 1로 채운다. 이동 이외의 열은 최초 한 번 단위 행렬로 고정한다.
+    MD.fill(0);
+    for (let o = 0; o < n * 16; o += 16) MD[o] = MD[o + 5] = MD[o + 10] = MD[o + 15] = 1;
     const fb = farBatch = new THREE.Mesh(G, farMat);
     root.add(Object.assign(fb, {
       name: 'lm-far-batch', isBatchedMesh: true, frustumCulled: false, raycast() {},
@@ -1388,7 +1392,6 @@ export function createLandmarkManager({
         // 매 프레임 배열을 만들지 않고 이동 성분만 쓴다(회전,크기 칸은 처음 한 번 단위 행렬로 채움)
         for (let i = 0; i < fars.length; i++) {
           const f = fars[i].farMesh, p = f.position, o = i * 16;
-          if (MD[o] !== 1) { MD.fill(0, o, o + 16); MD[o] = MD[o + 5] = MD[o + 10] = MD[o + 15] = 1; }
           MD[o + 12] = p.x; MD[o + 13] = p.y; MD[o + 14] = p.z;
           if (f.visible) { fb._multiDrawStarts[k] = S[i]; fb._multiDrawCounts[k] = C[i]; ids[k++] = i; }
         }
