@@ -249,7 +249,14 @@ export function buildHanRiverSystem(scene, origin, waterY = 3.55) {
       for (const sg of S) { st(Ap, K, 0.25, 0.55, sg * (dhw - 0.25), cS, 0.55); st(Ap, K, 0.1, 0.15, sg * (dhw - 0.25), W, 1.15); }
       if (road && d.med) for (let k=1;k<K.length;k++) {
         if (!inTurnGap(b,(K[k-1][0]+K[k][0])/2)) st(Ap, [K[k-1],K[k]], .28,.8,0,C,.8);
-        else Dp(pt(K[k-1][0],0,d.D+.01),pt(K[k][0],0,d.D+.01),10,.02,0x34383f);
+        else {
+          // Reuse the asphalt texel so the median opening matches the road.
+          const a = K[k-1][0], z = K[k][0], h = d.D+.018;
+          Dq(pt(a,4,h),pt(z,4,h),pt(z,-4,h),pt(a,-4,h),0xffffff,[0,1,0],Array(8).fill(.64));
+          const dir = a < 500 ? 1 : -1;
+          const turn = t => pt((a+z)/2 + dir*(9*Math.cos(t)-8),dir*9*Math.sin(t),h+.025);
+          for (let t=-1.4;t<1.4;t+=.35) Dp(turn(t),turn(t+.16),.17,.02,W);
+        }
       }
       if (lights && !di) run(d.sa + 18, d.sb - 14, 52, s => {
         const y0 = deckYAt(d, s);
