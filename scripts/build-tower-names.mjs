@@ -39,6 +39,8 @@ for (const d of JSON.parse(fs.readFileSync(RAW, 'utf8')).rows.sort((a, b) => a.i
   }
   let { ux, uz, a0, a1, b0, b1 } = best;
   if (a1 - a0 < b1 - b0) { [ux, uz] = [-uz, ux]; [a0, a1, b0, b1] = [b0, b1, -a1, -a0]; }
+  // The dedicated facade already carries the open rooftop sign.
+  if (Math.hypot(x + 2282, z - 9493) < 30 && name === '에그옐로우') continue;
   if (b.h < 40 || b1 - b0 < 10) { small++; continue; }
   if (signsOf(Math.floor(x / 500) + '_' + Math.floor(z / 500)).some(s => pip(s[0], s[1], b.pts))) { dupSign++; continue; }
   const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2, cx = ca * ux - cb * uz, cz = ca * uz + cb * ux, key = (cx | 0) + ',' + (cz | 0);

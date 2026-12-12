@@ -10,13 +10,13 @@
   "signCat": 1,
   "building": {
     "r": 18,
-    "wall": "#f2c22e",
-    "roof": "#8c9096",
-    "accent": "#2d3540",
-    "style": "panel",
-    "detail": ["crown", "band", "fins", "sign"]
+    "wall": "#e6dcc6",
+    "roof": "#d7d1c0",
+    "accent": "#25384d",
+    "style": "stone",
+    "detail": []
   },
-  "description": "서울대입구역 사거리를 상징하는 선명한 노란색 외장 패널 복합상가",
+  "description": "서울대입구역 사거리의 아이보리색 외벽과 짙은 유리띠가 있는 복합상가",
   "contributor": "yj-yu",
   "license": "CC0-1.0"
 }

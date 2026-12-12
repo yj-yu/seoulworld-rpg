@@ -156,7 +156,8 @@ export function createRooftopProps({ scene, manifest, heightAt, streamer, coll, 
       const d = Mhypot(cx - px, cz - pz);
       if (d > 850) continue;
       const bk = (cx | 0) * 1e5 + (cz | 0);
-      if (seen.has(bk) || blk(cx, cz)) continue;
+      // 에그옐로우 전용 옥상 프레임과 간판을 가리는 임의 광고판을 만들지 않는다.
+      if (seen.has(bk) || blk(cx, cz) || Mabs(cx + 2282) < 1 && Mabs(cz - 9493) < 1) continue;
       seen.add(bk);
 
       const h = b.top - heightAt(cx, cz);

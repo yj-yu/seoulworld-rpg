@@ -19,11 +19,11 @@
       "lat": 37.48094,
       "lon": 126.95214,
       "r": 18,
-      "wall": "#f2c22e",
-      "roof": "#8c9096",
-      "accent": "#2d3540",
-      "style": "panel",
-      "detail": ["crown", "band", "fins", "sign"]
+      "wall": "#e6dcc6",
+      "roof": "#d7d1c0",
+      "accent": "#25384d",
+      "style": "stone",
+      "detail": []
     },
     {
       "n": "관악구청",

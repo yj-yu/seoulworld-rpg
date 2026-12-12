@@ -100,8 +100,8 @@
       "by": "yj-yu",
       "sign": "에그옐로우",
       "sCat": 1,
-      "wall": "#f2c22e",
-      "desc": "서울대입구역 사거리를 상징하는 선명한 노란색 외장 패널 복합상가"
+      "wall": "#e6dcc6",
+      "desc": "서울대입구역 사거리의 아이보리색 외벽과 짙은 유리띠가 있는 복합상가"
     },
     {
       "id": "suwon-haenggung-street",
@@ -216,16 +216,10 @@
       "lat": 37.48094,
       "lon": 126.95214,
       "r": 18,
-      "wall": "#f2c22e",
-      "style": "panel",
-      "roof": "#8c9096",
-      "accent": "#2d3540",
-      "detail": [
-        "crown",
-        "band",
-        "fins",
-        "sign"
-      ]
+      "wall": "#e6dcc6",
+      "style": "stone",
+      "roof": "#d7d1c0",
+      "accent": "#25384d"
     },
     {
       "id": "suwon-haenggung-street",
