@@ -849,7 +849,7 @@ const HERO_REGIONS = {
   'cgp-gate': loadJongno,
   'myeongdong-cathedral': loadNamsan,
   'namsan-tower': loadNamsan,
-  'seoul-station': loadNamsan,
+  'seoul-station': () => import('./hero-regions/hero-station.js'),
   'sungnyemun': loadNamsan,
   'heunginjimun': loadNamsan,
   'national-museum': loadCentralHan,
