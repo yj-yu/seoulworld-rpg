@@ -255,6 +255,8 @@ export function createQuestManager({ scene, manifest, st, fleet, traffic, zones,
         if (cd.fireCard) { const v = cd.fireCard(); addCard(v.got, v.title, v.desc, []); }
         // 돌탑 쌓기: 지방 도시 숲,공원,바위 땅, 도시마다 가장 높은 탑
         if (cd.stoneCard) { const v = cd.stoneCard(); addCard(v.got, v.title, v.desc, []); }
+        // 물웅덩이 첨벙: 비 오는 지방 도시, 도시마다 첨벙 10번
+        if (cd.puddleCard) { const v = cd.puddleCard(); addCard(v.got, v.title, v.desc, []); }
         if (cd.heroCard) { const v = cd.heroCard(P.x, P.z); addCard(v.got, v.title, v.desc, v.go ? [['🦸 다음 부탁 자리로', () => { toggle(false); v.go(); }]] : []); }
         addCard(sm.cities > 0, `🧭 도착 도장 ${sm.cities}/${sm.total}, 완성 ${sm.complete}`, '서울 밖 도시에 들어서면 이름 배너와 첫 도착 도장, 도시 안 명소,역 근처(200~350m)에 가면 발견 도장. / 검색으로 해운대, 경주 첨성대 등', []);
         // 광역시 맛 지도(시장,먹거리 골목) 카드: 도시 카드보다 먼저, 모듈이 옛 판이면 없음
