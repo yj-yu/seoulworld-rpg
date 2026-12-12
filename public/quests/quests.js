@@ -249,6 +249,8 @@ export function createQuestManager({ scene, manifest, st, fleet, traffic, zones,
         if (cd.buskCard) { const v = cd.buskCard(); addCard(v.got, v.title, v.desc, []); }
         // 소풍 보물찾기: 그날의 소풍 자리에서 돌 밑 쪽지 5장, 도시마다
         if (cd.picnicCard) { const v = cd.picnicCard(); addCard(v.got, v.title, v.desc, []); }
+        // 눈사람: 지방 도시에 눈 올 때 굴려 만들기, 도시마다
+        if (cd.snowCard) { const v = cd.snowCard(); addCard(v.got, v.title, v.desc, []); }
         if (cd.heroCard) { const v = cd.heroCard(P.x, P.z); addCard(v.got, v.title, v.desc, v.go ? [['🦸 다음 부탁 자리로', () => { toggle(false); v.go(); }]] : []); }
         addCard(sm.cities > 0, `🧭 도착 도장 ${sm.cities}/${sm.total}, 완성 ${sm.complete}`, '서울 밖 도시에 들어서면 이름 배너와 첫 도착 도장, 도시 안 명소,역 근처(200~350m)에 가면 발견 도장. / 검색으로 해운대, 경주 첨성대 등', []);
         // 광역시 맛 지도(시장,먹거리 골목) 카드: 도시 카드보다 먼저, 모듈이 옛 판이면 없음
