@@ -143,11 +143,20 @@ const coverAt = (x, z) => {
 
 const picked = [], why = {};
 const no = r => { why[r] = (why[r] || 0) + 1; return false; };
+// The station models span the tracks. Their ground collision footprints
+// deliberately omit the halls and platforms. Do not fill those openings
+// with the duplicate nationwide building outlines (estimated centroids).
+const stationHalls = [
+  [-686.26,1351.46], // Seoul KTX
+  [5322.30,484.90],[5333.13,599.84], // Wangsimni
+  [-1261.70,4085.64],[-1098.87,4134.68], // Yongsan
+];
 function accept(b) {
   const P = b.P, A = area(P), bb = bbox(P);
   if (A < MIN_A) return false;
   if (!detectSeoulDistrictStrict(...toLL(bb.cx, bb.cz))) return false;
   if (sliverReason(P)) return no('sliver');
+  if (stationHalls.some(([x,z]) => Math.hypot(bb.cx-x,bb.cz-z) < 2)) return no('stationHall');
   for (const o of query(bGrid, bb)) {
     if (o.x1 < bb.x0 || o.x0 > bb.x1 || o.z1 < bb.z0 || o.z0 > bb.z1) continue;
     if (pip(bb.cx, bb.cz, o.P) || pip(o.cx, o.cz, P)) return no('overlapCenter');
