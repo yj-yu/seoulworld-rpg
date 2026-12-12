@@ -6,10 +6,13 @@
 // 3) taxi 차체 팔레트 0번(주황)을 흰색으로: 팩 택시처럼 인스턴스 색(주황,은색,흰색,검정)이 차체 색이 된다.
 // glb-lite.js 형식(int16 xyz + 팔레트 번호, extras.q/pal)을 그대로 두고 남는 bufferView만 순서대로 다시 붙인다.
 import fs from 'node:fs';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 const RENAME = { grandeur: 'sedan_l', sorento: 'suv_mid', ray: 'kcar_box' };
 const DROP = new Set(['bus', 'ev', 'truck', 'delivery', 'ambulance', 'garbage']);
 const WHITE = [0.888, 0.905, 0.93];
 for (const f of ['public/models/seoul-traffic.glb', 'public/models/seoul-traffic-2.glb']) {
+  if (process.argv.includes('--truck') && !f.endsWith('-2.glb')) continue;
   const b = fs.readFileSync(f), jl = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + jl).toString()), bin = b.subarray(20 + jl + 8, 20 + jl + 8 + b.readUInt32LE(20 + jl));
   const meshes = j.meshes.filter(m => !DROP.has(m.name));
   for (const m of meshes) {
@@ -32,6 +35,20 @@ for (const f of ['public/models/seoul-traffic.glb', 'public/models/seoul-traffic
     if (p.indices != null) p.indices = useAcc(p.indices);
   }
   const nodes = j.nodes.filter(n => !DROP.has(j.meshes[n.mesh]?.name)).map(n => ({ ...n, name: RENAME[n.name] || n.name, mesh: meshes.indexOf(j.meshes[n.mesh]) }));
+  // Replace the old dry van with a low-sided bed matching truck_1t/open.
+  if (f.endsWith('-2.glb')) {
+    const { stdout: bytes } = await promisify(execFile)('python3', ['scripts/blender/gen_seoul_truck.py'], { encoding: 'buffer' });
+    const end = 20 + bytes.readUInt32LE(12), truck = JSON.parse(bytes.subarray(20, end));
+    const mesh = truck.meshes[0], p = mesh.primitives[0];
+    p.attributes.POSITION += acc.length;
+    p.indices += acc.length;
+    nodes.push({ ...truck.nodes[0], mesh: meshes.length, translation: [10, 0, 0] });
+    meshes.push(mesh);
+    for (const a of truck.accessors) acc.push({ ...a, bufferView: a.bufferView + bvs.length });
+    for (const v of truck.bufferViews) bvs.push({ ...v, byteOffset: v.byteOffset + off });
+    bufs.push(bytes.subarray(end + 8));
+    off += bytes.length - end - 8;
+  }
   const out = { ...j, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors: acc, bufferViews: bvs, buffers: [{ byteLength: off }] };
   let js = Buffer.from(JSON.stringify(out)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
   const nb = Buffer.concat(bufs), h = Buffer.alloc(12), jh = Buffer.alloc(8), bh = Buffer.alloc(8);

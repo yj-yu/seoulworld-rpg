@@ -52,7 +52,7 @@ for (const suffix of ['', '-2']) {
   for (const [key, g] of Object.entries(parseGlbGeometries(buf))) {
     const m = mat();
     finishCar(m, g, 'traffic-' + key);
-    if (['bus', 'police', 'firetruck'].includes(key)) assert.ok(!g.attributes.aCoat, 'non-car unchanged');
+    if (['bus', 'police', 'firetruck', 'truck'].includes(key)) assert.ok(!g.attributes.aCoat, 'non-car unchanged');
     else check([g], 'GLB ' + key);
   }
 }
