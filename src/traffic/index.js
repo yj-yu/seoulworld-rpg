@@ -143,6 +143,21 @@ function buildSeoulBusGeometry() {
 
 const buildTrafficPoleGeometry = () => boxParts(getTrafficMeta().trafficPoleSpecs || [[0.22, 5.7, 0.22, 0, 2.85, 0, 0x2b313a]]);
 
+// [BLDG-B] seoul-signal.glb Structure carries a fixed road-name blade '서울대로 / SEOUL-DAERO' (scripts/blender/gen_seoul_signal.py,
+// 1.92 x 0.54 m at x 1.62, y 5.26) inside the box of the dynamic plate (traffic-road-signs 1.96 x 0.57 x 0.096 m), so it only showed
+// where a plate is hidden: regional heads with no OSM name (gpu-a shots-1213-x, Gwangju Sangmu facing 90 degrees). Its triangles (all
+// three corners inside that box) are dropped from the index; the clamps and hanger straps above stay. Returns the count dropped
+export function stripSignBlade(geo) {
+  const P = geo?.attributes?.position, I = geo?.index;
+  if (!P || !I) return 0;
+  const inBox = i => Mabs(P.getX(i) - 1.62) <= 0.99 && Mabs(P.getY(i) - 5.26) <= 0.29 && Mabs(P.getZ(i)) <= 0.06;
+  const keep = [];
+  for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2); if (!(inBox(a) && inBox(b) && inBox(c))) keep.push(a, b, c); }
+  const n = (I.count - keep.length) / 3;
+  if (n) geo.setIndex(keep);
+  return n;
+}
+
 export function pickRoadSignIdx(x, z, yaw, signs = getTrafficMeta().roadSigns) {
   if (!signs?.length) return 0;
   const hasYaw = Number.isFinite(yaw), ax = hasYaw ? Mcos(yaw) : 0, az = hasYaw ? -Msin(yaw) : 0;
@@ -903,6 +918,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   const readySignalGlb = loadGlbGeometries(assetUrl('models/seoul-signal.glb')).then(glb => {
     if (disposed || !glb?.Structure || !glb?.Lenses) return glb && Object.values(glb).forEach(g => g.dispose()), false;
     poleMesh.geometry.dispose(); lampMesh.geometry.dispose();
+    stripSignBlade(glb.Structure);
     poleR.geometry = poleMesh.geometry = glb.Structure; lampMesh.geometry = glb.Lenses;
     lampMesh.material = glbLensMat; glbSignalReady = true;
     if (Number.isFinite(lastLightPx)) { refreshNearbyLights(lastLightPx, lastLightPz); updateLightColors(); }
@@ -1718,11 +1734,14 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     return best;
   }
 
+  // [BLDG-B] heads are re-placed when chunks commit or when regional road names arrive (korea-stream nameRev): a regional plate placed
+  // before its vector tile loaded stayed hidden for good (gpu-a shots-1213-x)
+  const lightTag = () => (streamer?.committedCount ?? 0) + (streamer?.korea?.nameRev ?? 0) * 1e9;
   function refreshNearbyLights(px, pz, budget = 8) {
     ensureRoadTiles(px, pz);
     ensureIx(px, pz);
     activeHeadCount = 0;
-    const R2 = 422500, commitTag = streamer?.committedCount ?? 0;
+    const R2 = 422500, commitTag = lightTag();
     _nearLights.length = 0;
     for (let i = 0; i < lights.length; i++) {
       const L = lights[i], d2 = (L[0] - px) ** 2 + (L[1] - pz) ** 2;
@@ -2393,7 +2412,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     const px = playerPos.x, py = playerPos.y, pz = playerPos.z;
     pursueX = px; pursueZ = pz;
     refreshViaducts(px, pz);
-    const cc = streamer?.committedCount ?? 0;
+    const cc = lightTag();
     if ((lightRefreshT += dt) >= 0.25 || uNight.value !== lastLightNight) {
       if (lightRefreshT >= 0.25) lightRefreshT = 0;
       if (!(Mhypot(px - lastLightPx, pz - lastLightPz) <= 100) || cc !== lastLightCommit) {

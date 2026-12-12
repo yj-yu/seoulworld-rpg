@@ -108,7 +108,7 @@ export function* placeStreetlightsSteps({ roads, cx, cz, R, maxCount, heightAt, 
           const x = px - rx * off, z = pz - rz * off;
           if (!clear(x, z, tx, tz) || coverAt(x, z) === 3 || crowded(x, z) || fixtureBlocked(x, z, rx, rz, isBlocked, lit)) continue;
           const lamp = fixtures[lampCount] ?? (fixtures[lampCount] = {});
-          lamp.x = x; lamp.z = z; lamp.c = c; lamp.tee = !!lit?.tee; lamp.pool = lit?.pool; lamp.dim = lit?.dim; lamp.y = heightAt(x, z) + (lit ? 0.12 : c === 1 ? 0.44 : 0.42);
+          lamp.x = x; lamp.z = z; lamp.c = c; lamp.w = w; lamp.tee = !!lit?.tee; lamp.pool = lit?.pool; lamp.dim = lit?.dim; lamp.y = heightAt(x, z) + (lit ? 0.12 : c === 1 ? 0.44 : 0.42);
           lamp.yaw = Matan2(-rz, rx); lamp.hx = x + rx * ARM; lamp.hz = z + rz * ARM;
           lamps[lampCount++] = lamp;
           if (lampCount >= maxCount) { lamps.length = lampCount; return lamps; }
@@ -143,7 +143,7 @@ export function* placeStreetlightsSteps({ roads, cx, cz, R, maxCount, heightAt, 
           if (pv && !pavedAt(x, z)) continue;
           if (near(x, z, sp, rx, rz, off) || !clear(x, z, tx, tz, 1) || coverAt(x, z) === 3 || fixtureBlocked(x, z, rx, rz, isBlocked)) continue;
           const lamp = fixtures[lampCount] ?? (fixtures[lampCount] = {});
-          lamp.x = x; lamp.z = z; lamp.c = Mmax(1, Mmin(2, c)); lamp.tee = false; lamp.pool = lamp.dim = undefined; lamp.y = heightAt(x, z) + (c ? 0.42 : 0.12);
+          lamp.x = x; lamp.z = z; lamp.c = Mmax(1, Mmin(2, c)); lamp.w = w; lamp.tee = false; lamp.pool = lamp.dim = undefined; lamp.y = heightAt(x, z) + (c ? 0.42 : 0.12);
           lamp.yaw = Matan2(-rz, rx); lamp.hx = x + rx * ARM; lamp.hz = z + rz * ARM;
           lamps[lampCount++] = lamp;
           const k = hk(x, z); (H.get(k) ?? H.set(k, []).get(k)).push(lamp);
