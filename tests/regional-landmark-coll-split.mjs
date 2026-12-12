@@ -7,6 +7,7 @@
 //  3. 응답을 풀면: 받은 coll = 원래 coll, 충돌 상자 수 = coll 수(충돌체에 더함), 여섯 항목 모두 e.fit + fitRuns ≥ 1, 150 m 안 땅 위 12 m+ 표본이 처음의 5 % 밑
 //  4. 받기 실패(404)면 collF 1로 돌아가 10초 뒤 다시 받음(그동안 다시 요청 없음)
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -81,10 +82,26 @@ try {
   const far = lm.entries.find(e => e.collF === 1 && !/hahoe/.test(e.id));
   assert.ok(far, 'another split landmark still unloaded');
   fail404.add(far.id); hold = false;
-  const fpos = { x: far.x, y: 0, z: far.z }, n0 = asked.length;
-  for (let f = 0; f < 60; f++) { lm.update(fpos, null, f / 60); await new Promise(r => setTimeout(r, 1)); }
-  assert.ok(far.collF === 1 && far.collRetry > performance.now() && /404/.test(far.collErr || ''), `404 backs off: ${far.collF} ${far.collErr}`);
-  assert.equal(asked.slice(n0).filter(a => a === far.id).length, 1, 'no refetch every frame after a failure');
+  // GLB 해독에 걸리는 실제 시간이 10초를 넘기도 한다. 충돌 외곽만 받는 거리에서
+  // 같은 60프레임을 가상 시계로 진행하고 10초 직전과 정확히 10초에 재요청도 검증한다.
+  const fpos = { x: far.x, y: 0, z: far.z - far.nearRadius - 1400 }, n0 = asked.length;
+  const requests = () => asked.slice(n0).filter(a => a === far.id).length;
+  const start = performance.now();
+  let elapsed = 0;
+  const clock = mock.method(performance, 'now', () => start + elapsed);
+  const frame = async ms => {
+    elapsed = ms;
+    lm.update(fpos, null, ms / 1000);
+    await new Promise(r => setImmediate(r));
+  };
+  try {
+    for (let f = 0; f < 60; f++) await frame(f * 1000 / 60);
+    assert.ok(far.collF === 1 && far.collRetry > performance.now() && /404/.test(far.collErr || ''), `404 backs off: ${far.collF} ${far.collErr}`);
+    await frame(9999);
+    assert.equal(requests(), 1, 'no refetch before the 10 s backoff');
+    await frame(10000);
+    assert.equal(requests(), 2, 'retry at 10 s');
+  } finally { clock.mock.restore(); }
   console.log(`[PASS] regional-landmark-coll-split ${split.size} split outlines; Hahoe ${S.map(e => e.id.slice(-1) + ':' + e.coll.length).join(' ')} fetched near 36.5391,128.518, fit waited then ran; samples > 12 m over the ground ${b0}/${tot} -> ${a1}; 404 backs off`);
 } finally {
   lm?.dispose();
