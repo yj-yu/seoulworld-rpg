@@ -58,6 +58,27 @@ const gradMap = () => GRAD ||= Object.assign(new THREE.DataTexture(new Uint8Arra
 // 피부는 3단 명암이면 각진 면마다 얼룩이 져서 부드러운 단계(선형 보간)로 칠한다
 let SGRAD = null;
 const skinGrad = () => SGRAD ||= Object.assign(new THREE.DataTexture(new Uint8Array([40, 118, 204, 255]), 4, 1, THREE.RedFormat), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, needsUpdate: true });
+// 밤 채움빛: 툰 재질은 환경광(scene.environment)을 받지 않아, 밤(반구광 약함, 달빛은 툰 3단 명암)에는 옷,얼굴이 새까만 실루엣이 됐다
+// (가로등 빛 웅덩이는 바닥에 그린 판이라 사람을 비추지 않음). 거리 시민 셰이더의 밤 자체광(templates.json ui.gl: 색 x (.2,.18,.14) x uN)에
+// 환경광 몫을 더한 만큼, 재질 색 x NIGHT_FILL 을 emissive 로 준다(새 재질,셰이더 문자열 없이 값만 바꿈). 무늬(map)가 있으면 emissiveMap 도 같은 무늬라
+// 빛이 무늬를 따름. 정점색 재질(얼굴 그림,소품)은 무늬가 씻기지 않게 뺀다. 세기: 밤 1, 노을 .35(npc.js uN 과 같음), 그 밖 0
+export const NIGHT_FILL = [.3, .27, .21];
+const nightMats = new Set();
+let nightK = 0;
+const nightSet = m => m.emissive.setRGB(m.color.r * NIGHT_FILL[0] * nightK, m.color.g * NIGHT_FILL[1] * nightK, m.color.b * NIGHT_FILL[2] * nightK);
+const nightOf = m => {
+  if (!m?.isMeshToonMaterial || m.vertexColors || !m.color || nightMats.has(m)) return m;
+  if (m.map && !m.emissiveMap) m.emissiveMap = m.map;
+  nightMats.add(m); m.addEventListener('dispose', () => nightMats.delete(m)); nightSet(m);
+  return m;
+};
+export const todNightK = tod => ({ night: 1, sunset: .35 })[tod] || 0;
+export function avatarNight(k) {
+  if (k === nightK) return;
+  nightK = k; for (const m of nightMats) nightSet(m);
+}
+export const avatarNightMats = () => nightMats;
+const nightTick = () => avatarNight(todNightK(globalThis.__game?.env?.tod));
 const toonC = new Map();
 const toonOf = m => {
   if (!m || m.isMeshToonMaterial || !m.color) return m;
@@ -65,6 +86,7 @@ const toonOf = m => {
   if (!t) {
     t = new THREE.MeshToonMaterial({ name: m.name, color: m.color.clone(), map: m.map || null, gradientMap: /^skin/i.test(m.name || '') ? skinGrad() : gradMap(), side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest || 0 });
     t.color.multiplyScalar(.9).addScalar(.025);
+    nightOf(t);
     toonC.set(m.uuid, t);
   }
   return t;
@@ -278,7 +300,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   const paintFor = (src, hex, dk) => {
     const k = `${src.uuid}|${hex || ''}${dk ? 'd' : ''}`;
     let m = paintC.get(k);
-    if (!m) { m = src.clone(); if (hex && m.color) { m.color.set(hex); if (dk) m.color.multiplyScalar(.72); } paintC.set(k, m); }
+    if (!m) { m = src.clone(); if (hex && m.color) { m.color.set(hex); if (dk) m.color.multiplyScalar(.72); } nightOf(m); paintC.set(k, m); }
     return m;
   };
 
@@ -877,7 +899,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
       const out = ms.map((m, i) => {
         if (!m || m.userData.ft || !isSkin(x.src[i]?.name ?? m.name)) return m;
         const k = m.uuid + x.m.uuid; let c = F.mats.get(k); ch = 1; if (c) return c;
-        c = m.clone(); c.userData.ft = 1; const fM = M4().multiplyMatrices(F.pv, hs), fF = sp.f.clone().transformDirection(hs.clone().invert());
+        c = m.clone(); c.userData.ft = 1; nightOf(c); const fM = M4().multiplyMatrices(F.pv, hs), fF = sp.f.clone().transformDirection(hs.clone().invert());
         c.onBeforeCompile = sh => {
           Object.assign(sh.uniforms, { uFT: { value: F.rt.texture }, uFM: { value: fM }, uFF: { value: fF } });
           sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uFM;uniform vec3 uFF;varying vec3 vFP;varying float vFN;')
@@ -929,6 +951,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
       obj: ins.w, profile: p, key: JSON.stringify(p),
       // spd m/s: 0 서기, 걷기 0.1~2.6, 그 위는 뛰기. cl로 동작(Wave 등)을 직접 고를 수도 있다
       step(dt, spd = 0, cl, citizen) {
+        nightTick();
         if (cl === 'Wave') cl = AVC[28];
         if (citizen) stepCitizenMotion(THREE, ins, dt, spd, cl, citizen);
         else {
@@ -943,6 +966,7 @@ export function createAvatarManager({ st, camera, coll, skins, getPerson, setSki
   }
 
   function update(dt, state, fleet, velVec) {
+    nightTick();
     if (wOpen) st.lastMouse = performance.now(); // 꾸미는 동안 카메라가 등 뒤로 자동으로 돌아가지 않게
     if (!act || getPerson?.() !== skins.casual || !skins.casual.visible) return;
     const spd = velVec ? Mh(velVec.x, velVec.z) : 0; let cl = AVC[25], rt = 1;
