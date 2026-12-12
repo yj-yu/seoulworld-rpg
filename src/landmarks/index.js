@@ -1493,9 +1493,10 @@ export function createLandmarkManager({
           }
           e.glbMats = gMats;
           syncGlb(e);
+          // meta fitProps(전주 한옥마을 거리 소품, gpu-a shots-1213-z 1)는 소품마다 앉힘(landmark-ground.js prepareProps)
           // e.fitRuns = 지형에 다시 앉힌 횟수(gpu-a 확인용), prepare 오류는 e.fitErr
           // [BLDG-D 1213-m] 못 맞춘 까닭도 e.fitErr에 남기고(맞춤 모듈 받기 실패, coll 없음, prepare 빈 결과), 모듈 받기 실패면 가까이 있는 동안 update가 120프레임마다 다시 시도(e.fitMs)
-          if (FIT_ID.test(e.id) || e.id.startsWith('palace-hanok-bukchon-')) { if (e.coll?.length > 1 || e.collF) { e.fitMs = ms; tryFit(e, gen); } else e.fitErr = 'coll < 2'; }
+          if (FIT_ID.test(e.id) || e.id.startsWith('palace-hanok-bukchon-') || e.fitProps) { if (e.coll?.length > 1 || e.collF) { e.fitMs = ms; tryFit(e, gen); } else e.fitErr = 'coll < 2'; }
           // 거리 히어로의 나무(meta.treePts = [x, z, 높이] 지역 좌표, meta.trees = 수종, scripts/gwanghwamun/street-trees-to-engine.mjs)는 엔진 가로수 풀에 세운다 (Draw Call 증가 없음)
           if (e.treePts?.length && pbrSource?.addTrees) {
             const n = e.treePts.length, m = new Float32Array(n * 16), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];

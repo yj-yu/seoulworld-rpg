@@ -20,6 +20,9 @@ NAMES = {'myeongdong-street': ('명동 노점 거리', '중구'), 'gangnam-stree
          'coex-street': ('코엑스 센트럴플라자', '강남구'),
          'haeundae-street': ('해운대 구남로', '부산 해운대구'), 'seomyeon-street': ('서면 젊음의거리', '부산 부산진구'),
          'dongseongno-street': ('대구 동성로', '대구 중구'), 'jeonju-hanok-street': ('전주 한옥마을', '전주 완산구')}
+# 지방 거리 히어로: 소품이 만든 쪽 DEM 높이에 올라가 있어 소품마다 런타임 지형에 앉힘(public/props/landmark-ground.js prepareProps, gpu-a shots-1213-z 1)
+# 해운대는 GLB가 한 덩어리라 빠짐
+FIT_PROPS = {'dongseongno-street', 'seomyeon-street', 'jeonju-hanok-street'}
 ws = json.load(open(WS_PATH)); lm = json.load(open(LM_PATH))
 heroes = [h for h in ws['heroLandmarks'] if h['id'] not in NAMES]
 metas = [e for e in lm['meta'] if e['id'] not in NAMES]
@@ -27,7 +30,7 @@ for k, (name, gu) in NAMES.items():
     m = json.load(open(os.path.join(ROOT, 'build/gwanghwamun', k + '.meta.json')))
     heroes.append({'id': k, 'name': name, 'gu': gu, 'lat': m['anchor']['lat'], 'lon': m['anchor']['lon'], 'h': 9, 'exclusionRadius': 1, 'exclusionPoly': m['excl']})
     ws['landmarkDemY'][k] = m['demY']
-    metas.append({'id': k, 'r': m['r'], 'far': False, 'near': max(350, min(900, m['r'] + 250)), 'pre': 250, 'ev': 500, 'glb': f'models/heroes/{k}.glb', 'ry': 0, 'emissiveNight': 1.6, 'coll': m['coll'], **({'streetTrees': m['streetTrees']} if m.get('streetTrees') else {})})
+    metas.append({'id': k, 'r': m['r'], **({'fitProps': 1} if k in FIT_PROPS else {}), 'far': False, 'near': max(350, min(900, m['r'] + 250)), 'pre': 250, 'ev': 500, 'glb': f'models/heroes/{k}.glb', 'ry': 0, 'emissiveNight': 1.6, 'coll': m['coll'], **({'streetTrees': m['streetTrees']} if m.get('streetTrees') else {})})
 ws['heroLandmarks'] = heroes; lm['meta'] = metas
 open(WS_PATH, 'w').write(json.dumps(ws, ensure_ascii=False, indent=2) + '\n')
 json.dump(lm, open(LM_PATH, 'w'), ensure_ascii=False, separators=(',', ':'))
