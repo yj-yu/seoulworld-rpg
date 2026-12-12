@@ -127,6 +127,7 @@ for (const nm of ['경상감영공원 ~ 경대사대부설고등학교', name0, 
   assert.ok(!HAN.test(b) && b.includes(a.replace(/^Night /, '')), b);
 }
 assert.equal(tr('공공시설 ~ 병원'), 'Public facility ~ Hospital');
+assert.match(tr('부전시장 ~ 경남공고'), / ~ Gyeongnam Technical High School$/);
 // 이름이 아닌 글은 그대로(로마자로 바꾸지 않음)
 assert.equal(tr('내리기 ~ 타기'), '내리기 ~ 타기');
 console.log('[PASS] bus ride re-plan: the riding bus keeps its route label and its next stops through regional route re-plans; next stops have distinct names; route names translate in English');

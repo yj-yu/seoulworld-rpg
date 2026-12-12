@@ -1074,11 +1074,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     // route on its edge, the route with its shown name first (gpu-a shots-1213-l)
     // The bus the player rides keeps the route object it boarded (ag.kro) until a route with its label covers its edge again, so it
     // does not wander off route for a while (the card had no next stops for ~15 s)
-    for (const a of agents) if (a.isBus && a.active && a.edge?.kr) {
-      const k = krSame(a.edge, a);
-      a.krt = k ?? krPick(a.edge, a); a.kri = krR[a.krt]?.seq?.indexOf(a.edge) ?? -1;
-      if (a === ridingAgent && a.kro) { if (k != null && a.kri >= 0) a.kro = krR[k]; else a.kri = a.kro.seq?.indexOf(a.edge) ?? -1; }
-    }
+    for (const a of agents) if (a.isBus && a.active && a.edge?.kr && !a.edge.dead) rebindBus(a);
     // [BLDG-B] the regional intercity terminals (traffic-ext/terminals.js) join the stops the coach planner reads, first, so their loops win
     const oc = RX?.planRegionalCoaches?.(graph, E0, TB && krN ? [...TB.stops(manifest.origin), ...(xs || [])] : xs, krX, krZ); krCS = oc?.spawn || []; krCo = oc;
     TB?.plan(edges, E0);
@@ -1164,7 +1160,10 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
         for (let j = 0; j + 3 < P.length; j += 2) { const p = segProj(x, z, P[j], P[j + 1], P[j + 2], P[j + 3]), L = Msqrt(p[4]) || 1; if (p[3] < bd && (P[j + 2] - P[j]) * m[7] + (P[j + 3] - P[j + 1]) * m[8] > 0.7 * L) { bd = p[3]; be = c; bs = c.cumLen[j >> 1] + p[0] * L; } }
       });
       dropHail(a); a.nf = a.nx = a.n2 = a.n2e = a.rc = null; a.turn = 0;
-      if (be && (!a.isBus || be.b)) { a.edge = be; m[0] = bs; a.lane = pickLane(a, be); } else a.respawn = 1;
+      if (be && (!a.isBus || be.b)) {
+        a.edge = be; m[0] = bs; a.lane = pickLane(a, be);
+        if (a.isBus && be.kr) rebindBus(a);
+      } else a.respawn = 1;
     }
     if (!k0 || simTime < krF) {
       if (!k0) krF = simTime + 6;
@@ -1554,6 +1553,17 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     for (const k of Object.keys(e.nbs)) { const r = krR[+k], s = r && RX.routeShow(r); if (s && s.no === no && s.name === nm) return +k; }
     for (const k of Object.keys(e.nbs)) { const r = krR[+k], s = r && RX.routeShow(r); if (s && s.name === nm) return +k; }
     return null;
+  }
+  // A stop-only re-plan can retain the boarded sequence. After a graph rebuild the old
+  // edge objects are retired, so resolve the route only after moving to the new road.
+  function rebindBus(a) {
+    const k = krSame(a.edge, a);
+    a.krt = k ?? krPick(a.edge, a);
+    const route = krR[a.krt];
+    a.kri = route?.seq?.indexOf(a.edge) ?? -1;
+    if (a !== ridingAgent || !a.kro) return;
+    if (a.kri >= 0 && (k != null || a.kro.seq?.[0]?.dead)) a.kro = route;
+    else a.kri = a.kro.seq?.indexOf(a.edge) ?? -1;
   }
   function krPick(e, ag) {
     // [BLDG-A] V36: on night service only the night lines of this edge (it starts on one, see pickSpawnEdge)
