@@ -59,6 +59,37 @@ export function bridgeStationGaps(pieces, stations = RAIL_STATIONS) {
 const STEP = 5, GAUGE = .7175, CL = 1.3;
 const C_PLAT = [.66, .65, .62], C_YEL = [.86, .70, .12], C_ROOF = [.42, .45, .48], C_COL = [.30, .33, .36], C_BAL = [.18, .17, .155], C_RAIL = [.30, .22, .17], C_RAILT = [.72, .71, .70], C_CON = [.60, .60, .58], C_CON2 = [.50, .50, .49], C_GLS = [.16, .21, .25];
 
+// 서울역 본관의 원거리 전환 반경 2.3 km에 갱신 간격 여유를 더한다.
+// 선상역사 외곽과 높이는 타일 원본, 채광창과 창틀 분할은 추정. 선로와 같은 한 메시.
+const seoulRange = (x, z) => (x + 584) ** 2 + (z - 1178) ** 2 < 2600 ** 2;
+const southHall = p => p[0] === -6965 && p[1] === 15702;
+function hallRoof(quad, y, close) {
+  const rib = [.73, .77, .8], frame = [.26, .32, .37], pane = [.17, .33, .45];
+  // 남북 방향으로 긴 지붕 다섯 동. 가운데 채광창은 넓고 높게, 동 사이의 홈은 빗물받이로 남긴다.
+  const edges = [-693, -671, -649, -620, -598, -576];
+  for (let i = 0; i < 5; i++) {
+    const x = edges[i] + .5, w = edges[i + 1] - x - .5, rise = i === 2 ? 4.2 : 2.5;
+    const n = close ? 8 : 4;
+    const pt = (k, z, dy = 0) => [x + w * k / n, y + .4 + rise * Math.sin(Math.PI * k / n) + dy, z];
+    for (let k = 0; k < n; k++) {
+      const glass = Math.abs((k + .5) / n - .5) < .2;
+      quad(pt(k, 1567), pt(k + 1, 1567), pt(k + 1, 1411), pt(k, 1411), glass ? pane : rib);
+      for (const z of [1411, 1567]) {
+        const a = pt(k, z), b = pt(k + 1, z);
+        quad(a, b, [b[0], y, z], [a[0], y, z], glass ? C_GLS : frame);
+      }
+      if (!close) continue;
+      for (let z = 1411; z <= 1567; z += 12) {
+        quad(pt(k, z + .22, .09), pt(k + 1, z + .22, .09), pt(k + 1, z - .22, .09), pt(k, z - .22, .09), glass ? rib : frame);
+      }
+    }
+    for (const k of [0, n]) {
+      const a = pt(k, 1411), b = pt(k, 1567);
+      quad(a, b, [b[0], y, b[2]], [a[0], y, a[2]], frame);
+    }
+  }
+}
+
 function mastGeo(THREE) {
   const P = [], I = [];
   const box = (x0, y0, z0, x1, y1, z1) => {
@@ -272,19 +303,32 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     }
     // 선로 위 역 건물(선상역사, scripts/build-rail-station-houses.mjs): 청크에서 숨긴 건물을 선로 위 바닥판(밑 = 선로 + 7.8 m, 추정)부터 지붕까지 띄우고 기둥으로 받친다.
     // 밑면(아래를 보는 면, 되비춤 셰이더), 옆벽은 아래 띠 콘크리트 + 유리 띠 + 위 난간, 지붕. 같은 메시라 그리기 호출은 늘지 않는다
-    for (let gx = gx0p; gx <= gx1p; gx++) for (let gz = gz0p; gz <= gz1p; gz++) for (const a of SD.h[gx + ',' + gz] || []) house(...a);
+    for (let gx = gx0p; gx <= gx1p; gx++) for (let gz = gz0p; gz <= gz1p; gz++) for (const a of SD.h[gx + ',' + gz] || []) if (!southHall(a[0])) house(...a);
+    if (seoulRange(px, pz)) for (const a of SD.h['-1,1'] || []) if (southHall(a[0])) house(...a);
     function house(pp, tri, d10, t10, cols, g10) {
       const n = pp.length / 2, X = i => pp[i * 2] / 10, Z = i => pp[i * 2 + 1] / 10, Yd = d10 / 10, Yt = t10 / 10;
-      if ((X(0) - px) ** 2 + (Z(0) - pz) ** 2 > R * R) return;
+      const hall = southHall(pp), close = (X(0) - px) ** 2 + (Z(0) - pz) ** 2 < R * R;
+      if (!hall && !close) return;
+      if (hall) hallRoof(quad, Yt, close);
       const tri3 = (ia, ib, ic, y, ny, col) => { const o = P.length / 3; for (const i of [ia, ib, ic]) { P.push(X(i), y, Z(i)); N.push(0, ny, 0); C.push(col[0] * 255, col[1] * 255, col[2] * 255); A.push(0, 9); } I.push(o, o + 1, o + 2); };
       for (let t = 0; t < tri.length; t += 3) { tri3(tri[t], tri[t + 2], tri[t + 1], Yd, -1, C_CON2); tri3(tri[t], tri[t + 1], tri[t + 2], Yt, 1, C_ROOF); }
       const b1 = Math.min(Yd + 1.2, Yt), b2 = Math.max(b1, Yt - .9);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, a = [X(i), 0, Z(i)], b = [X(j), 0, Z(j)], w = (y0, y1, c) => quad([a[0], y0, a[2]], [b[0], y0, b[2]], [b[0], y1, b[2]], [a[0], y1, a[2]], c);
         w(Yd, b1, C_CON); w(b1, b2, C_GLS); w(b2, Yt, C_CON);
+        if (hall && close) {
+          const dx = b[0] - a[0], dz = b[2] - a[2], len = Math.hypot(dx, dz);
+          const pt = (t, y, out = .15) => [a[0] + (dx * t + dz * out) / len, y, a[2] + (dz * t - dx * out) / len];
+          const bays = Math.ceil(len / 4);
+          for (let k = 0; k < bays; k++) {
+            const t = len * k / bays;
+            quad(pt(t, b1), pt(t + .22, b1), pt(t + .22, b2), pt(t, b2), C_CON);
+          }
+          quad(pt(0, b2 - 1.3, .24), pt(len, b2 - 1.3, .24), pt(len, b2 - 1.1, .24), pt(0, b2 - 1.1, .24), C_CON2);
+        }
       }
       const g0 = g10 / 10;
-      for (let k = 0; k < cols.length; k += 2) {
+      for (let k = 0; k < cols.length; k += close ? 2 : 16) {
         const x = cols[k] / 10, z = cols[k + 1] / 10, y0 = gnd(x, z, g0) - .3, c = [[x - .45, z - .45], [x + .45, z - .45], [x + .45, z + .45], [x - .45, z + .45]];
         for (let e = 0; e < 4; e++) { const u = c[e], v = c[(e + 1) % 4]; quad([u[0], y0, u[1]], [v[0], y0, v[1]], [v[0], Yd, v[1]], [u[0], Yd, u[1]], C_CON2); }
       }
@@ -355,7 +399,9 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
       }
       // 멀어진 전국 타일은 버린다(메모리)
       if (KT.size > kt.length + 2) for (const t of KT.keys()) if (!kt.includes(t)) KT.delete(t);
-      for (const t of near(D.s, 4000, px, pz)) if (!ST.has(t)) {
+      const tiles = near(D.s, 4000, px, pz);
+      if (seoulRange(px, pz) && !tiles.includes('-1_0')) tiles.push('-1_0');
+      for (const t of tiles) if (!ST.has(t)) {
         ST.add(t);
         fetch(new URL(`rail/s_${t}.json`, document.baseURI)).then(r => r.ok ? r.json() : null).then(j => { if (j) { for (const f of ['t', 'm', 'p', 'h']) Object.assign(SD[f], j[f]); dirty = 1; kick(); } }, () => ST.delete(t));
       }

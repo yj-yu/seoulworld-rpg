@@ -67,8 +67,27 @@ assert.equal(scene.children.length + timers.size + frames.size, 0);
 globalThis.location = { search: '?lowspec=1' };
 __game.mobile.lowSpecActive = false;
 pos.x = -659; pos.z = 1254;
+// Start outside the station's local rail tile. The hall must still meet the
+// concourse while the landmark is visible, without drawing the entire railyard.
+requests.length = 0;
+pos.x = 1700;
 const forced = createRailways({ THREE }, scene, () => 29);
 await settle();
+assert.ok(requests.some(p => p.endsWith('/rail/s_-1_0.json')));
+const roof = () => {
+  const attr = scene.getObjectByName('railways').geometry.attributes.position;
+  let north = 0, south = 0;
+  for (let i = 0; i < attr.count; i++) {
+    if (Math.abs(attr.getX(i) + 634.5) > 1 || Math.abs(attr.getY(i) - 51.4) > .01) continue;
+    if (Math.abs(attr.getZ(i) - 1411) < .01) north++;
+    if (Math.abs(attr.getZ(i) - 1567) < .01) south++;
+  }
+  assert.ok(north && south, 'station skylight from north to south');
+};
+roof();
+pos.x = -659;
+await follow();
+roof();
 assert.equal(measure(), mobile);
 forced.dispose();
 console.log('[PASS] Seoul Station rails and elevated station house, mobile, teleport, disposal', { desktop, mobile });
