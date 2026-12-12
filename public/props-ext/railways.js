@@ -11,10 +11,10 @@ import { RAIL_STATIONS } from './rail-corridors.js';
 // 가공에서 빠진 것으로 보임)을 잇는다. 다른 조각과 끝점을 나누지 않는 끝(자유 끝) 두 개가 100~450 m 떨어져 있고, 두 끝의 바깥 방향이 서로 마주 보며(각 끝 방향과
 // 두 끝을 잇는 방향 사이 14도 안, 두 방향 차이 10도 안) 그 가운데가 regional_rail 역 600 m 안이면, 두 끝 방향을 접선으로 한 부드러운 곡선(3차 에르미트, 10 m 간격)을
 // 지상 선로 조각으로 더한다. 곡선 안쪽이 기존 선로에서 3.5 m 넘게 떨어진 빈 곳일 때만, 가까운 짝부터, 끝마다 한 번, 이미 놓은 잇기와 엇갈리지 않게. 놓은 조각은 est 표시(실측 아님), 그려지고 열차 run도 이 조각으로 이어진다.
-export function bridgeStationGaps(pieces, stations = RAIL_STATIONS) {
+export function bridgeStationGaps(pieces, stations = RAIL_STATIONS, regional = true) {
   const key = q => Math.round(q[0] * 10) + ',' + Math.round(q[1] * 10), cnt = new Map(), ends = [];
-  for (const [cls, p] of pieces) if (cls === 0 && p.kr && p.length > 1) for (const e of [0, 1]) { const k = key(e ? p[p.length - 1] : p[0]); cnt.set(k, (cnt.get(k) || 0) + 1); }
-  for (const [cls, p] of pieces) if (cls === 0 && p.kr && p.length > 1) for (const e of [0, 1]) {
+  for (const [cls, p] of pieces) if (cls === 0 && (!regional || p.kr) && p.length > 1) for (const e of [0, 1]) { const k = key(e ? p[p.length - 1] : p[0]); cnt.set(k, (cnt.get(k) || 0) + 1); }
+  for (const [cls, p] of pieces) if (cls === 0 && (!regional || p.kr) && p.length > 1) for (const e of [0, 1]) {
     const a = e ? p[p.length - 1] : p[0], b = e ? p[p.length - 2] : p[1], l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
     if (cnt.get(key(a)) === 1 && a[3] == 0) ends.push({ p, a, tx: (a[0] - b[0]) / l, tz: (a[1] - b[1]) / l });
   }
@@ -31,7 +31,7 @@ export function bridgeStationGaps(pieces, stations = RAIL_STATIONS) {
   cand.sort((u, v) => u.cost - v.cost);
   // 빈 곳만: 곡선 안쪽 점(양 끝 15 m 밖)이 기존 선로(5 m 간격 점)에서 3.5 m 넘게 떨어져야 한다(나란한 선로,분기 사이를 잇지 않게)
   const G = new Map(), gk = (x, z) => Math.floor(x / 10) + ',' + Math.floor(z / 10);
-  for (const [cls, p] of pieces) if (cls === 0 && p.kr) for (let i = 1; i < p.length; i++) {
+  for (const [cls, p] of pieces) if (cls === 0 && (!regional || p.kr)) for (let i = 1; i < p.length; i++) {
     const a = p[i - 1], b = p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
     for (let k = 0; k <= n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n, kk = gk(x, z); (G.get(kk) || G.set(kk, []).get(kk)).push(x, z); }
   }
@@ -52,10 +52,28 @@ export function bridgeStationGaps(pieces, stations = RAIL_STATIONS) {
     const q = curve(A, B, g), m = Math.ceil(15 / (g / (q.length - 1)));
     if (!q.slice(m, q.length - m).every(c => clear(c[0], c[1]))) continue;
     used.add(A); used.add(B); segs.push([A.a, B.a]);
-    q.kr = 1; q.est = 1; out.push([0, q]);
+    if (regional) q.kr = 1;
+    q.est = 1; out.push([0, q]);
   }
   return out;
 }
+function decodeTrack(a) {
+  const p = []; let x = 0, z = 0, s = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    x += a[i]; z += a[i + 1]; s += a[i + 2];
+    p.push([x / 10, z / 10, (s >> 2) / 10, s & 3]);
+  }
+  return p;
+}
+
+// 왕십리 선상역사 아래의 누락 구간만 추정한다. 시야마다 끝점 쌍이 바뀌지 않도록
+// 타일 전체에서 한 번 구하고, 서울 구간에는 지방 열차용 kr 표시를 하지 않는다.
+export function wangsimniGaps(tile) {
+  const rows = Object.values(tile.t).flat().map(([cls, a]) => [cls, decodeTrack(a)]);
+  return bridgeStationGaps(rows, [[5346, 568]], false).filter(([, p]) =>
+    p.every(([x, z]) => x > 5290 && x < 5390 && z > 400 && z < 715));
+}
+
 const STEP = 5, GAUGE = .7175, CL = 1.3;
 const C_PLAT = [.66, .65, .62], C_YEL = [.86, .70, .12], C_ROOF = [.42, .45, .48], C_COL = [.30, .33, .36], C_BAL = [.18, .17, .155], C_RAIL = [.30, .22, .17], C_RAILT = [.72, .71, .70], C_CON = [.60, .60, .58], C_CON2 = [.50, .50, .49], C_GLS = [.16, .21, .25];
 
@@ -148,13 +166,14 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
     return o;
   };
   const ktiles = (px, pz) => near(D.k, 16000, px, pz);
+  let wangsimni = [];
   const tracksOf = (px, pz) => {
     const out = [], gx0 = Math.floor((px - R - 200) / 1000), gx1 = Math.floor((px + R) / 1000), gz0 = Math.floor((pz - R - 200) / 1000), gz1 = Math.floor((pz + R) / 1000);
     for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) for (const [cls, a] of SD.t[gx + ',' + gz] || []) {
-      const p = []; let x = 0, z = 0, s = 0;
-      for (let i = 0; i < a.length; i += 3) { x += a[i]; z += a[i + 1]; s += a[i + 2]; p.push([x / 10, z / 10, (s >> 2) / 10, s & 3]); }
+      const p = decodeTrack(a);
       if ((p[0][0] - px) ** 2 + (p[0][1] - pz) ** 2 < (R + 200) ** 2) out.push([cls, p]);
     }
+    if (Math.hypot(px - 5346, pz - 568) < R + 150) out.push(...wangsimni);
     for (const k of ktiles(px, pz)) for (const [cls, a] of KT.get(k)?.t || []) {
       const p = []; let x = 0, z = 0, s = 0, near = false;
       for (let i = 0; i < a.length; i += 3) { x += a[i]; z += a[i + 1]; s += a[i + 2]; p.push([x / 10, z / 10, (s >> 2) / 10, s & 3]); if (!near && (x / 10 - px) ** 2 + (z / 10 - pz) ** 2 < R * R) near = true; }
@@ -403,7 +422,11 @@ float rw=max(fwidth(vR.y),.035),rl=clamp((.07-abs(abs(vR.y)-${GAUGE})+rw)/(2.*rw
       if (seoulRange(px, pz) && !tiles.includes('-1_0')) tiles.push('-1_0');
       for (const t of tiles) if (!ST.has(t)) {
         ST.add(t);
-        fetch(new URL(`rail/s_${t}.json`, document.baseURI)).then(r => r.ok ? r.json() : null).then(j => { if (j) { for (const f of ['t', 'm', 'p', 'h']) Object.assign(SD[f], j[f]); dirty = 1; kick(); } }, () => ST.delete(t));
+        fetch(new URL(`rail/s_${t}.json`, document.baseURI)).then(r => r.ok ? r.json() : null).then(j => { if (j) {
+          if (t === '1_0') wangsimni = wangsimniGaps(j);
+          for (const f of ['t', 'm', 'p', 'h']) Object.assign(SD[f], j[f]);
+          dirty = 1; kick();
+        } }, () => ST.delete(t));
       }
       const k = Math.round(px / 250) + ',' + Math.round(pz / 250), now = performance.now();
       if (k != key) { key = k; gen = buildGen(px, pz); lastProbe = now; kick(); return; }

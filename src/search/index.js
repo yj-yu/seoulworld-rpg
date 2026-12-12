@@ -70,11 +70,11 @@ export function createSearchManager({ manifest, st, teleport, onToast, bridges, 
     // 역 중심 대신 광장에서 정면을 보게 한다. 원래 검색 좌표와 최근 기록, 외부 지도 링크는 보존한다.
     let [, , , x, z] = i;
     if ((!src || src === 'offline') && i[2] !== 'e' && i[2] !== 'o' && st.mode !== 'fly') {
-      const view = i[0] === '서울역' && Math.hypot(x + 584, z - 1178) < 2 ? [-496, 1213, 1.56]
-        : /^왕십리역?$/.test(i[0]) && Math.hypot(x - 5300, z - 560) < 80 ? [5244, 580, -1.41] : null;
+      const view = i[0] === '서울역' && Math.hypot(x + 584, z - 1178) < 2 ? [-502, 1289, 1.68]
+        : /^왕십리역?$/.test(i[0]) && Math.hypot(x - 5300, z - 560) < 80 ? [5242, 560, -1.69] : null;
       if (view) {
         [x, z, st.camYaw] = view;
-        st.camPitch = .04; st.yaw = st.camYaw - Math.PI;
+        st.camPitch = -.04; st.yaw = st.camYaw - Math.PI;
       }
     }
     await teleport(x, z, i[0], a, o);

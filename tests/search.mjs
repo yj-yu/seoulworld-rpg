@@ -225,7 +225,7 @@ const {
       mgr.openModal(); geo(f); rt.onclick({ target: gBtn }); await tick();
       assert.equal(teleports.length, n0 + 1, 'no teleport on GPS failure'); assert.equal(toasts.at(-1), msg); assert.equal(mgr.open, true, 'window stays open on failure');
     }
-    for (const [name, x, z, facing] of [['서울역', -496, 1213, 1], ['왕십리역', 5244, 580, -1]]) {
+    for (const [name, x, z, facing] of [['서울역', -502, 1289, 1], ['왕십리역', 5242, 560, -1]]) {
       await mgr.teleportByInput(name);
       assert.deepEqual([st.pos.x, st.pos.z], [x, z]);
       assert.equal(Math.sign(Math.sin(st.camYaw)), facing);

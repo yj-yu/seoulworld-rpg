@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Scene } from 'three';
 import * as THREE from '../src/three-ns.js';
-import { createRailways } from '../public/props-ext/railways.js';
+import { createRailways, wangsimniGaps } from '../public/props-ext/railways.js';
 
 const frames = new Map(), timers = new Map(), requests = [];
 let id = 0;
@@ -61,6 +61,39 @@ await follow();
 assert.ok(requests.some(p => p.endsWith('/rail/s_1_0.json')));
 assert.notEqual(scene.getObjectByName('railways'), old);
 assert.ok(scene.getObjectByName('railways')?.geometry.index.count);
+const gaps = wangsimniGaps(JSON.parse(fs.readFileSync('public/rail/s_1_0.json')));
+assert.equal(gaps.length, 3);
+const geo = scene.getObjectByName('railways').geometry.attributes;
+for (const [, p] of gaps) {
+  assert.ok(p.est && !p.kr);
+  const [x, z] = p[Math.floor(p.length / 2)];
+  let rail = false;
+  for (let i = 0; i < geo.position.count; i++) {
+    if (Math.abs(geo.aR.getY(i)) < 2 && Math.hypot(x - geo.position.getX(i), z - geo.position.getZ(i)) < 3) rail = true;
+  }
+  assert.ok(rail, 'rail beneath the Wangsimni concourse');
+}
+
+// Sweep every station house in the Seoul tiles on the low-end path.
+let count = 0;
+for (const file of fs.readdirSync('public/rail').filter(n => /^s_.*[.]json$/.test(n))) {
+  const tile = JSON.parse(fs.readFileSync('public/rail/' + file));
+  for (const [poly, , , top] of Object.values(tile.h || {}).flat()) {
+    pos.x = poly[0] / 10; pos.z = poly[1] / 10;
+    await follow();
+    const { position, aR } = scene.getObjectByName('railways').geometry.attributes;
+    let roof = false, rail = false;
+    for (let i = 0; i < position.count; i++) {
+      const d = Math.hypot(position.getX(i) - pos.x, position.getZ(i) - pos.z);
+      if (d < .01 && Math.abs(position.getY(i) - top / 10) < .01) roof = true;
+      if (d < 200 && Math.abs(aR.getY(i)) < 2) rail = true;
+    }
+    assert.ok(roof && rail, JSON.stringify({ file, pos, roof, rail }));
+    count++;
+  }
+}
+assert.ok(count >= 33);
+console.log('[PASS] Low-end station houses and nearby rails', count);
 rw.dispose();
 assert.equal(scene.children.length + timers.size + frames.size, 0);
 
