@@ -1,3 +1,23 @@
+export const SECONDS_PER_HOUR = 90;
+
+// 미리 만든 일과는 수면 이유가 따로 있다. 도시 모형은 야간 근무자의 낮잠 시간도 고려한다.
+export function sleepPeriod(n, row, h) {
+  if (row[2] !== 'home_rest') return false;
+  if (row[6] === 'sleep') return true;
+  return n.plan?.[0]?.[2] === 'work_focus' ? h >= 7 && h < 15 : h >= 23 || h < 7;
+}
+
+// 일과 완료는 하루 동안 유효하다. 자정을 넘긴 뒤 끝난 작업은 새 날의 같은 일정을 완료시키지 않는다.
+export function syncDay(life, h) {
+  if (life.prevH - h > 12) {
+    life.done = new Set();
+    life.k = life.lw = '';
+    life.um?.clear();
+  }
+  life.prevH = h;
+  return life.done;
+}
+
 // 시민 일과에서 추정한 욕구. 시간당 변화량과 끼니 시각은 모형 가정이다.
 // 매 프레임 인구 전체를 저장하지 않고, 화면에 나타난 사람의 그날 일과만 따라간다.
 const clamp = x => Math.max(0, Math.min(1, x));

@@ -99,7 +99,7 @@ export async function createLife({ G = window.__game, toast = t => G?.toast?.(t)
     const moving = st.mode === 'walk' && mv > 0.5 && mv < 40, here = atHome();
     // 깃든 동안은 그 시민의 일과 시계(게임 시각)로 줄고 찬다: 배고픔 100 -> 0 약 6시간, 에너지 깨어 있는 약 16시간 (life.json needs 6번째 값, 단순화).
     //   잠(sleep) 칸에 집에 닿아 있으면 에너지가 약 7시간에 다 차고, 집에서 쉬기(home_rest)는 에너지가 줄지 않고 조금 찬다. 신(깃들지 않음)은 예전처럼 실제 초.
-    const N = G.npc, sh = N?.simH, lk = N?.life?.k || '', inSlot = N?.life?.done?.has?.(lk), slp = inSlot && /sleep/.test(lk), rest = inSlot && /home_rest/.test(lk);
+    const N = G.npc, sh = N?.simH, lk = N?.life?.k || '', inSlot = N?.life?.done?.has?.(lk), slp = inSlot && (N.life.atBed || /sleep/.test(lk)), rest = inSlot && /home_rest/.test(lk);
     let gh = 0; if (Number.isFinite(sh)) { if (Number.isFinite(lastSh)) gh = (sh - lastSh + 24) % 24; lastSh = sh; if (gh > 12) gh = 0; } else lastSh = NaN;
     for (const [k, , , sec, , hr] of J.needs) {
       const f = (RATE[k]?.(has) ?? 1) * (moving && (k === 'ene' || k === 'hyg') ? 1.3 : 1);
