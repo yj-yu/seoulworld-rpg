@@ -1904,7 +1904,13 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
             const ta = a / Mmax(m[1], 1), tb = b / Mmax(om[1], 1);
             if (b > -ag.wid && (bt !== obt ? bt < obt : ta < tb - 0.3 || (Mabs(ta - tb) <= 0.3 && ag.slot < o.ref.slot))) continue;
             along = Mmax(0.31, a);
-          } else if (lat > lim || along > look + o.r) continue;
+          } else if (along > look + o.r) continue;
+          else if (lat > lim) {
+            // 차도가 좁아져 두 차로가 합쳐지면 현재 옆 차로인 앞차도 미리 따라간다.
+            // 왕십리에서 앞차 옆까지 가속한 뒤 차로 수가 줄며 멈춘 배달차 위로 미끄러졌다.
+            if (dot < .92 || o.ref.edge !== ag.edge || ag.lane === o.ref.lane || ag.swT > 0 ||
+                Mabs(laneOffset(ag.edge, ag.lane, ag.wid, om[0]) - o.ref.lo) > lim) continue;
+          }
         } else if (lat > lim || along > look + o.r || o.kind === 3 && (-Msin(st.car.yaw) * tx - Mcos(st.car.yaw) * tz < -0.5 && lat > (ag.wid + PCB.wid) * 0.5 - 0.4 || aheadOfPlayer(x, z, tx, tz) || ag.blockT > 5 && lat > ag.wid * 0.5 + 1.3)) continue;
         // (마주 오는 플레이어 차가 옆 차로로 비켜 있으면 막힌 것으로 보지 않는다: 서서 기다리다 그쪽으로 비켜 가며 들이받았다.)
         // (플레이어 차 때문에 5초 넘게 섰는데 그 차가 내 앞길 정면이 아니라 옆으로 비켜 있으면 붙어서 지나간다. 서로 기다리는 고리를 푼다.)
