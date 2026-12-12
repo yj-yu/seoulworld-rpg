@@ -69,6 +69,13 @@ try {
   for (let i = 0; i < 4; i++) low.update(.016, st.pos, null);
   const blue = low.root.getObjectByName('traffic-blueBus'), green = low.root.getObjectByName('traffic-greenBus');
   const high = blue.hiIM;
+  const paint = new THREE.Color();
+  for (const im of [blue, green]) {
+    const colors = Array.from({length:6}, (_, i) => im.getColorAt(i, paint).getHex());
+    assert.deepEqual(new Set(colors), new Set([0xd42930, 0x165cc7]));
+    const length = g => { g.computeBoundingBox(); return g.boundingBox.max.z - g.boundingBox.min.z; };
+    assert.ok(Math.abs(length(im.rIM.geometry) - length(high.geometry)) < .1);
+  }
   assert.equal(high, green.hiIM);
   assert.deepEqual(low.root.children.filter(m => m.name.endsWith('-hi')), [high]);
   assert.equal(high.instanceMatrix.count, 2);
