@@ -32,8 +32,12 @@ export function isDowntownEdge(b, hh, mx, mz, bf, hash) {
 }
 // [gpu-a shots-1213-t 대구 4] 넓힌 도심 변(mode 'dtx','full'만; isDowntownEdge는 그대로): 붉은 벽돌 중층(범어동 35.8575,128.6235) 같은 용도 k 2(주거,근린 섞임)
 //   8.5 ~ DT_K2MAX m도 가게 띠 면이 40 m 안 DT_N2개 이상(상가 밀집)이면 도심 변. corner-stores도 이것으로 건너뜀
+// [gpu-a shots-1213-v 송도 5] 신도시 고층 사무동(송도 37.3900,126.6380): 워커 상가 띠가 둘레에 하나도 없어 1층이 위층과 같은 유리였음.
+//   상업(k 3) 탑 높이 DT_TH ~ DT_THMAX m, 바닥 상자 DT_TA m² 이상이면 띠 면 수와 상관없이 도심 변(저층부 가게, 추정)
+export const DT_TH = 25, DT_THMAX = 250, DT_TA = 1500;
 export function isDowntownEdgeX(b, hh, mx, mz, bf, hash) {
   if (isDowntownEdge(b, hh, mx, mz, bf, hash)) return true;
+  if (b.k === 3 && !b.pil && !b.ridge && !b.gw && hh >= DT_TH && hh <= DT_THMAX && (b.x1 - b.x0) * (b.z1 - b.z0) >= DT_TA && hash(mx * 1.37 + 3, mz * 1.91 - 5) < DT_P) return true;
   if (b.k !== 2 || b.pil || b.ridge || b.gw || !(hh > DT_HMIN && hh <= DT_K2MAX)) return false;
   if (hash(mx * 1.37 + 3, mz * 1.91 - 5) >= DT_P) return false;
   let n = 0;

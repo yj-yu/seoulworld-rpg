@@ -27,25 +27,26 @@ export function make(L) {
   // 아파트 마당은 그 모듈 배치 그대로(apt-grounds placeSteps, apt-lots 구역 원)
   const AG = makeGrounds(L), AL = makeLots(L), SY = makeSchools(L);
   const isKr = (o, { tx, tz }) => !!o.manifest?.chunks && !o.manifest.chunks[tx + ',' + tz];
-  const C0 = 500, G = 2, PAD = 40, CORE = 9, WIDE = 3, MINC = 60;
+  const C0 = 500, G = 2, PAD = 40, CORE = 9, WIDE = 3, MINC = 60, TALL = 20, TR = 200, TA = 4000, LOTMAX = 20000;
   // 반환 [{ x, y(가운데), z, yaw, s, col, p?, tree?: [종류 0 느티, 높이, 돌림], lh?(밤 머리) }]
   //   기록 placeSteps.last = { yards: [{ x, z, cells }], stalls: [{ x, z, y, yaw }], lines, trees, benches, lamps, huts: [{ x, z }] }
   // ex = [[x, z, 반경]](뺄 둘레), parks = [[x0, z0, x1, z1, 고리(세계 x, z, ...)]](뺄 공원 면)
   // mk = apt-lots 구역 원(circlesOf 형식 [{ x, z, r }])
   // trunks = [x, z, ...](청크 숲 나무 줄기 자리, 4. 녹지 길이 피함; 없으면 안 피함)
-  function* placeSteps({ tx, tz, coll: own = [], bAt, rd, H, cover, ex = [], roads = [], parks = [], mk = [], trunks = [] }) {
-    const out = [], rec = { yards: [], stalls: [], lines: 0, trees: 0, benches: 0, lamps: 0, huts: [], greens: [], paths: 0, pathM: 0, gBenches: 0, gLamps: 0 };
+  // lots = 농경지 덮개(11) 빈 땅도 녹지로(4. lot: 나무 줄,울타리; 런타임 층은 켬, 기본 끔이라 예전 호출은 예전 녹지 그대로)
+  function* placeSteps({ tx, tz, coll: own = [], bAt, rd, H, cover, ex = [], roads = [], parks = [], mk = [], trunks = [], lots = false }) {
+    const out = [], rec = { yards: [], stalls: [], lines: 0, trees: 0, benches: 0, lamps: 0, huts: [], greens: [], paths: 0, pathM: 0, gBenches: 0, gLamps: 0, gTrees: 0, fence: 0, rej: { small: 0, few: 0, gSize: 0, gEx: 0, gFew: 0 } };
     const inB = (x, z) => bAt(x, z).some(o => isBldg(o) && pip(x, z, o.pts));
     const x0 = tx * C0 - PAD, z0 = tz * C0 - PAD, n = (C0 + 2 * PAD) / G, N = n * n;
     // 1. 막힘 칸과 거리(m, chamfer 2 / 2.83)
-    // GR = 숲(1),잔디(2) 덮개이고 건물,길 아닌 칸(4. 도심 녹지)
+    // GR = 숲(1),잔디(2) 덮개(값 1), 농경지(11) 덮개(값 2: 도심 빈 땅 잔디, 송도)이고 건물,길 아닌 칸(4. 도심 녹지)
     const D = new Float32Array(N), GR = new Uint8Array(N);
     for (let j = 0; j < n; j++) {
       if (j % 16 === 0) yield;
       for (let i = 0; i < n; i++) {
         const x = x0 + (i + 0.5) * G, z = z0 + (j + 0.5) * G, b = inB(x, z) || rd(x, z, 0.5, 9, 0, 1), c = cover ? cover(x, z) : 0;
         D[j * n + i] = b || c !== 0 ? 0 : 1e9;
-        GR[j * n + i] = !b && (c === 1 || c === 2) ? 1 : 0;
+        GR[j * n + i] = b ? 0 : c === 1 || c === 2 ? 1 : lots && c === 11 ? 2 : 0;
       }
     }
     const DG = G * Math.SQRT2;
@@ -77,17 +78,19 @@ export function make(L) {
     // 2. 속 덩어리(이 청크 칸만), 마당 = 속에서 거리 3 m 이상 칸으로 넓힘
     const lab = new Int32Array(N), yardOf = new Int32Array(N);
     let nl = 0;
-    const blds = own.filter(b => isBldg(b) && b.pts?.length >= 6).map(b => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2]);
+    const blds = own.filter(b => isBldg(b) && b.pts?.length >= 6).map(b => [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, b.top - H((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2) >= TALL ? (b.x1 - b.x0) * (b.z1 - b.z0) : 0]);
+    // 도심: 가운데 r m 안 건물 4동 이상, 또는 [gpu-a shots-1213-v 송도 1,2] 고층(TALL m 이상) 2동 이상이 TR m 안에 바닥 상자 합 TA m² 이상(큰 탑 몇 동이 수백 m 띄어 선 신도시)
+    const dense = (cx, cz, r) => { let k = 0, t = 0, a = 0; for (const [bx, bz, f] of blds) { const d = Mhypot(bx - cx, bz - cz); if (d < r) k++; if (f && d < TR) { t++; a += f; } } return k >= 4 || t >= 2 && a >= TA; };
     for (let s = 0; s < N; s++) {
       if (lab[s] || D[s] < CORE || EXM[s] || !own0(s)) continue;
       const id = ++nl, st = [s], cells = [];
       lab[s] = id;
       while (st.length) { const q = st.pop(); cells.push(q); const i = q % n, j = (q - i) / n; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const r = jj * n + ii; if (!lab[r] && D[r] >= CORE && !EXM[r] && own0(r)) { lab[r] = id; st.push(r); } } }
-      if (cells.length < MINC) continue;
+      if (cells.length < MINC) { rec.rej.small++; continue; }
       let cx = 0, cz = 0;
       for (const q of cells) { cx += x0 + (q % n + 0.5) * G; cz += z0 + (Mfloor(q / n) + 0.5) * G; }
       cx /= cells.length; cz /= cells.length;
-      if (blds.filter(([bx, bz]) => Mhypot(bx - cx, bz - cz) < 100).length < 4) continue;
+      if (!dense(cx, cz, 100)) { rec.rej.few++; continue; }
       // 넓힘
       const wide = [...cells];
       for (const q of cells) yardOf[q] = id;
@@ -220,21 +223,39 @@ export function make(L) {
         if (!GR[s0] || gl[s0] || !own0(s0)) continue;
         const id = ++gn, st = [s0], cells = [];
         gl[s0] = id;
-        while (st.length) { const q = st.pop(); cells.push(q); const i = q % n, j = (q - i) / n; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const r = jj * n + ii; if (GR[r] && !gl[r] && own0(r)) { gl[r] = id; st.push(r); } } }
-        if (cells.length < 300 || cells.length > 5000 || cells.filter(q => EXM[q]).length > 0.3 * cells.length) continue;
+        while (st.length) { const q = st.pop(); cells.push(q); const i = q % n, j = (q - i) / n; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const r = jj * n + ii; if (GR[r] === GR[s0] && !gl[r] && own0(r)) { gl[r] = id; st.push(r); } } }
+        // 빈 땅(lot): 농경지 덮개(GR 2) 칸끼리만 이은 덩어리(숲,잔디 덩어리와 따로 이어 예전 녹지 모양 그대로). 도심 안 농경지 덮개는 송도 같은 신도시 빈 필지 잔디라 2 ha 넘어도 LOTMAX칸(8 ha)까지
+        const lot = GR[s0] === 2;
+        if (cells.length < 300 || cells.length > (lot ? LOTMAX : 5000)) { rec.rej.gSize++; continue; }
+        if (cells.filter(q => EXM[q]).length > 0.3 * cells.length) { rec.rej.gEx++; continue; }
         let cx = 0, cz = 0;
         for (const q of cells) { cx += x0 + (q % n + 0.5) * G; cz += z0 + (Mfloor(q / n) + 0.5) * G; }
         cx /= cells.length; cz /= cells.length;
-        if (blds.filter(([bx, bz]) => Mhypot(bx - cx, bz - cz) < 150).length < 4) continue;
+        if (!dense(cx, cz, 150)) { rec.rej.gFew++; continue; }
         yield;
         let sxx = 0, szz = 0, sxz = 0;
         for (const q of cells) { const dx = x0 + (q % n + 0.5) * G - cx, dz = z0 + (Mfloor(q / n) + 0.5) * G - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
         const th = 0.5 * Matan2(2 * sxz, sxx - szz), ux = Math.cos(th), uz = Math.sin(th);
         // 녹지 칸이고 그 점 덮개도 숲,잔디(칸 가운데 덮개와 점 덮개가 경계에서 다를 수 있음)
-        const inG = (x, z) => { const i = Mfloor((x - x0) / G), j = Mfloor((z - z0) / G); if (!(i >= 0 && j >= 0 && i < n && j < n && gl[j * n + i] === id && !EXM[j * n + i])) return false; const c = cover ? cover(x, z) : 1; return c === 1 || c === 2; };
+        const inG = (x, z) => { const i = Mfloor((x - x0) / G), j = Mfloor((z - z0) / G); if (!(i >= 0 && j >= 0 && i < n && j < n && gl[j * n + i] === id && !EXM[j * n + i])) return false; const c = cover ? cover(x, z) : 1; return c === 1 || c === 2 || lot && c === 11; };
         let vmin = Infinity, vmax = -Infinity;
         for (const q of cells) { const v = (x0 + (q % n + 0.5) * G - cx) * -uz + (z0 + (Mfloor(q / n) + 0.5) * G - cz) * ux; vmin = Mmin(vmin, v); vmax = Mmax(vmax, v); }
-        rec.greens.push({ x: cx, z: cz, cells: cells.length });
+        rec.greens.push({ x: cx, z: cz, cells: cells.length, lot });
+        // 빈 땅 울타리 후보: 덩어리 칸 4방향 이웃이 덩어리 밖 포장 땅(건물 아님, 덮개 0)이면 그 칸 변 안쪽(칸 가운데에서 0.7 m)에 2 m 철망(높이 1.2 m)
+        //   송도,둔산 큰 블록 안은 길 자료가 없어 길 쪽 변만 고를 수 없음: 포장과 맞닿은 둘레 전부. 철망 바닥 점이 건물 안이거나 길 0.3 m 안이면 없음, 길 끝 3 m 안은 틈, 길 조각 옆 1.4 m 안도 없음(아래)
+        const fc = [], ends = [], segs = [];
+        if (lot) for (const q of cells) {
+          const i = q % n, j = (q - i) / n, x = x0 + (i + 0.5) * G, z = z0 + (j + 0.5) * G;
+          for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const ii = i + a, jj = j + b;
+            if (ii < 0 || jj < 0 || ii >= n || jj >= n || gl[jj * n + ii] === id || GR[jj * n + ii]) continue;
+            const nx2 = x + a * G, nz2 = z + b * G;
+            if (inB(nx2, nz2) || cover && cover(nx2, nz2) !== 0) continue;
+            const fx = x + a * 0.7, fz = z + b * 0.7;
+            if (inB(fx, fz) || rd(fx, fz, 0.3, 9, 0, 1)) continue;
+            fc.push({ x: fx, y: H(fx, fz) + 0.6, z: fz, yaw: 0, s: a ? [0.05, 1.2, G] : [G, 1.2, 0.05], col: MESH });
+          }
+        }
         // 축(ax, az) 길, 직각(bx, bz)으로 옮김
         for (const [ax, az, wide] of [[ux, uz, true], [-uz, ux, vmax - vmin >= 30]]) {
           if (!wide) continue;
@@ -255,11 +276,19 @@ export function make(L) {
           const P = (t, o) => [cx + ax * t + bx * (best.off + o), cz + az * t + bz * (best.off + o)];
           const pyaw = Matan2(ax, az);
           for (const [a, b] of best.keep) {
-            rec.paths++; rec.pathM += b - a;
+            rec.paths++; rec.pathM += b - a; ends.push(P(a, 0), P(b, 0));
             for (let t = a; t < b - 1e-9; t += 6) {
               const e = Mmin(b, t + 6), [p0, q0] = P(t, 0), [p1, q1] = P(e, 0), [pm, qm] = P((t + e) / 2, 0);
               const top = Mmax(H(p0, q0), H(p1, q1), H(pm, qm)) + 0.04;
               out.push({ x: pm, y: top - 0.05, z: qm, yaw: pyaw, s: [2.2, 0.1, e - t], col: PATH });
+              if (lot) segs.push([pm, qm, ax, az, (e - t) / 2]);
+            }
+            // 빈 땅: 길 양옆 3.2 m 나무 12 m마다(좌우 6 m 어긋남, 느티, 줄기 2 m,건물,길 1.5 m 밖)
+            if (lot) for (const sd of [-1, 1]) for (let t = a + (sd > 0 ? 3 : 9); t <= b - 3; t += 12) {
+              const [x, z] = P(t, sd * 3.2);
+              if (!inG(x, z) || trunkNear(x, z, 2) || inB(x, z) || rd(x, z, 1.5, 9, 0, 1)) continue;
+              out.push({ x, y: H(x, z), z, yaw: 0, s: [0, 0, 0], col: WOOD, tree: [0, 6.5 + hash(x * 0.71, z * 1.13) * 2.5, hash(x, z) * 2 * PI] });
+              rec.gTrees++;
             }
             // 의자, 가로등
             let side = 1;
@@ -284,6 +313,7 @@ export function make(L) {
             }
           }
         }
+        for (const f of fc) if (!ends.some(([x, z]) => Mhypot(f.x - x, f.z - z) < 3) && !segs.some(([x, z, a, b, h]) => { const dx = f.x - x, dz = f.z - z; return Mabs(dx * a + dz * b) < h + 0.3 && Mabs(dx * b - dz * a) < 1.4; })) { out.push(f); rec.fence++; }
       }
     }
     placeSteps.last = rec;
@@ -354,7 +384,7 @@ export function make(L) {
           const A = c.instanceMatrix.array;
           for (let i = 0; i < c.count; i++) { const x = A[i * 16 + 12], z = A[i * 16 + 14]; if (x >= X0 && x < X0 + 580 && z >= Z0 && z < Z0 + 580) trunks.push(x, z); }
         }
-        const out = yield* placeSteps({ ...ctx, cover: o.coverAt, ex, parks, mk, trunks }), ud = scene?.userData;
+        const out = yield* placeSteps({ ...ctx, cover: o.coverAt, ex, parks, mk, trunks, lots: true }), ud = scene?.userData;
         if (ud) {
           const A = ud.aptStalls ||= new Map();
           for (const q of A.keys()) { if (!q.endsWith('#yards')) continue; const [a, b] = q.slice(0, -6).split(',').map(Number); if (Mhypot(a - ctx.tx, b - ctx.tz) * 500 > 3000) A.delete(q); }
