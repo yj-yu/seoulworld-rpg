@@ -459,7 +459,12 @@ def roof(F, W, D, ye, yr, kind, tint=C_GIWA, ridge=True, thick=0.32, soffit_to=0
                     for m in range(japsang):
                         k = (m + 1.3) / (japsang + 3) * 0.55
                         u, y, v = [path[0][q] + (path[-1][q] - path[0][q]) * k for q in range(3)]
-                        box(F, u - 0.11, u + 0.11, v - 0.11, v + 0.11, y + 0.3, y + 0.62, C_JAPSANG, top=False)
+                        if japsang == 11:  # 경회루: 꺾인 추녀마루 위에 몸통과 머리 실루엣
+                            u, y, v = [path[0][q] + (path[1][q] - path[0][q]) * k * 2 for q in range(3)]
+                            box(F, u - 0.14, u + 0.14, v - 0.14, v + 0.14, y + 0.2, y + 0.59, C_JAPSANG)
+                            box(F, u - 0.11, u + 0.11, v - 0.11, v + 0.11, y + 0.59, y + 0.79, C_JAPSANG)
+                        else:
+                            box(F, u - 0.11, u + 0.11, v - 0.11, v + 0.11, y + 0.3, y + 0.62, C_JAPSANG, top=False)
         if kind == 'paljak':  # 내림마루 (합각 위 박공선)
             for su in (1, -1):
                 for sv in (1, -1):
@@ -659,20 +664,44 @@ def building(b, r, idx_total):
             box(F, -sw, sw, min(d0, d0 + front * 0.34), max(d0, d0 + front * 0.34), gmin - 0.3, floor - (s + 1) * (floor - gmin) / (nst + 0.5), C_STONE_D, 'ashlar', tile=4.0, sides=(1, 1, 1, 1) if s == 0 else ((1, 0, 1, 1) if front > 0 else (0, 1, 1, 1)))
     # 기둥
     colc = C_COLUMN if not plain else C_COLUMN_PLAIN
+    base_frame = F
     if kind == 'raised':
         # 경회루: 돌기둥 위 누마루 (바깥 네모 기둥 + 안쪽 둥근 기둥)
-        us, vs = grid_columns(Wc, Dc, 4.6, 4.6)
+        # Overture 윤곽에는 남북으로 긴 석축도 포함된다. 석축/동쪽 계단은
+        # 원래대로 두고 누각만 동서 장축으로 정렬. 7×5칸 및 48주, 3단 마루는
+        # 국가유산포털 ‘경복궁 경회루’ 기준. 개별 부재 치수는 비례 추정.
+        F = Frame(r['x'], r['z'], r['a'] + math.pi / 2)
+        front = 1
+        Wc, Dc = D - 3.6, (D - 3.6) * 5 / 7
+        W, D = Wc + 2 * e, Dc + 2 * e
+        us, vs = grid_columns(Wc, Dc, Wc / 7, Dc / 5)
         ytop = floor + b['raise']
         for u in us:
             for v in vs:
-                box(F, u - 0.42, u + 0.42, v - 0.42, v + 0.42, floor, ytop, 0xd2cbbd, top=False)
-        box(F, us[0] - 0.6, us[-1] + 0.6, vs[0] - 0.6, vs[-1] + 0.6, ytop, ytop + 0.55, C_FLOOR, 'white', topreg='floorwood', topcol=C_WHITE, bottom=True)
+                if u in (us[0], us[-1]) or v in (vs[0], vs[-1]):
+                    box(F, u - 0.42, u + 0.42, v - 0.42, v + 0.42, floor, ytop, 0xd2cbbd, top=False)
+                else:
+                    column(F, u, v, floor, ytop, 0.46, 0xd2cbbd, 10)
+        # 기둥머리를 잇는 가로·세로 보와 단청을 두른 마루 끝.
+        for v in vs:
+            box(F, us[0] - 0.6, us[-1] + 0.6, v - 0.21, v + 0.21, ytop - 0.32, ytop, 0x654331, bottom=True, top=False)
+        for u in us:
+            box(F, u - 0.18, u + 0.18, vs[0] - 0.6, vs[-1] + 0.6, ytop - 0.27, ytop, 0x764c32, bottom=True, top=False)
         floor = ytop + 0.55
+        for i in range(3):
+            y = floor + i * 0.21
+            edge = 0.6 if i == 0 else 0
+            box(F, us[i] - edge, -us[i] + edge, vs[i] - edge, -vs[i] + edge,
+                ytop if i == 0 else y - 0.21, y, C_WHITE if i == 0 else C_FLOOR,
+                'band' if i == 0 else 'white', tile=4.6, topreg='floorwood', topcol=C_WHITE, bottom=i == 0)
         railing(F, [us[0] - 0.5, us[-1] + 0.5], [vs[0] - 0.5, vs[-1] + 0.5], floor, plain)
     r_col = 0.2 if kind == 'corridor' else min(0.38, 0.16 + 0.012 * Dc)
     bay_u = 3.8 if kind == 'corridor' else (3.6 if kind != 'gate' else Wc / 3)
     bay_v = Dc if kind == 'corridor' else 3.3
-    us, vs = grid_columns(Wc, Dc, bay_u, bay_v)
+    if name == '근정전':
+        bay_u, bay_v = Wc / 5, Dc / 5
+    if kind != 'raised':
+        us, vs = grid_columns(Wc, Dc, bay_u, bay_v)
     if kind == 'gate':
         nb = 3 if Wc < 14 else 5
         us = [-Wc / 2 + Wc * i / nb for i in range(nb + 1)]
@@ -685,6 +714,12 @@ def building(b, r, idx_total):
     bandh = 0.5 if kind in ('corridor', 'annex') or plain else min(1.5, 0.45 + 0.07 * Dc)
     y_band1 = y_band0 + bandh
     perim = [(u, v) for u in us for v in vs if u in (us[0], us[-1]) or v in (vs[0], vs[-1])]
+    if kind == 'raised':
+        # 누마루 안쪽에도 아래 석주와 같은 축으로 목주를 세운다.
+        for u in us[1:-1]:
+            for v in vs[1:-1]:
+                column(F, u, v, floor, y_band0, 0.32, colc)
+        box(F, us[0], us[-1], vs[0], vs[-1], y_band0 - 0.03, y_band0, 0x345b4b, top=False, bottom=True)
     if kind == 'corridor':  # 단랑: 마당 쪽 기둥열 + 바깥 쪽 벽
         bv = vs[0] if front > 0 else vs[-1]
         perim = [(u, v) for (u, v) in perim if v != bv or u in (us[0], us[-1])]
@@ -721,6 +756,8 @@ def building(b, r, idx_total):
         rk = 'paljak'
     tint = C_GIWA_BLUE if b['blue'] else C_GIWA
     jap = 4 if (major and not plain) else (3 if kind == 'gate' and not plain else 0)
+    if kind == 'raised':
+        jap = 11
     top = y_band1
     y_glow = y_band0
     rw, rd = W, D
@@ -734,7 +771,7 @@ def building(b, r, idx_total):
         # 차양: 바깥 처마 → 위층 벽선
         pent_skirt(F, W, D, Wu, Du, y_pent, y_pent_top, lift, plain)
         # 위층
-        us2, vs2 = grid_columns(Wu, Du, 3.6, 3.3)
+        us2, vs2 = grid_columns(Wu, Du, Wu / 5, Du / 5) if name == '근정전' else grid_columns(Wu, Du, 3.6, 3.3)
         hc2 = max(2.4, hc * 0.62)
         f2 = y_pent_top - 0.2
         for (u, v) in [(u, v) for u in us2 for v in vs2 if u in (us2[0], us2[-1]) or v in (vs2[0], vs2[-1])]:
@@ -761,6 +798,10 @@ def building(b, r, idx_total):
             glow_strip(F, -Wc / 2, Wc / 2, front * (Dc / 2 + 0.25), y_band1 - 0.15)
     ye = top + 0.35 - min(rd, D) * 0.16 * 0.42 - 0.2
     yr = ye + (0.44 if kind != 'corridor' else 0.42) * rd
+    # 경회루의 깊은 팔작지붕에서 공포 띠가 기와 위로 삐져나오지 않게
+    # 중앙 처마만 올리고 용마루 높이는 보존한다.
+    if kind == 'raised':
+        ye = top - 0.5
     if rk == 'pyramid': yr = ye + 0.55 * rd
     soff = min(0.45, (min(e, 2.2) + 0.4) / (rd / 2))
     roof(F, rw, rd, ye, yr, rk, tint=tint, ridge=not b['noRidge'], soffit_to=soff, japsang=jap, plain=plain)
@@ -772,10 +813,11 @@ def building(b, r, idx_total):
         add_coll(F, -ws, -mid_w, -ds, ds, yr)
         add_coll(F, mid_w, ws, -ds, ds, yr)
     else:
-        add_coll(F, -ws, ws, -ds, ds, yr)
+        add_coll(base_frame, -ws, ws, -ds, ds, yr)
     if (major or W * D > 150) and kind != 'corridor':
-        FAR.append(('b', r['x'], gmin, r['z'], Wc, top - gmin, Dc, -r['a']))
-        FAR.append(('f', r['x'], ye, r['z'], W / 2 * 1.4142, D / 2 * 1.4142, (xg_of(rk, W, D)) * 1.4142 + 0.3, 0.6, yr - ye, -r['a']))
+        far_angle = -r['a'] - (math.pi / 2 if kind == 'raised' else 0)
+        FAR.append(('b', r['x'], gmin, r['z'], Wc, top - gmin, Dc, far_angle))
+        FAR.append(('f', r['x'], ye, r['z'], W / 2 * 1.4142, D / 2 * 1.4142, (xg_of(rk, W, D)) * 1.4142 + 0.3, 0.6, yr - ye, far_angle))
     return yr
 
 
@@ -825,7 +867,6 @@ def pent_skirt(F, W, D, Wu, Du, y0, y1, lift, plain):
 
 def hex_pavilion(b):
     """향원정, 존덕정 등 다각 정자 (모임지붕, 중층 가능)."""
-    import shapely  # noqa: F401
     pts = b['poly']
     cx = sum(p[0] for p in pts) / len(pts)
     cz = sum(p[1] for p in pts) / len(pts)
