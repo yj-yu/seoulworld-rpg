@@ -1,7 +1,7 @@
+// 번들 밖 모듈(public/app-ext, src/lazy-entry.js 가 URL로 불러 make(의존성)을 부름; node 테스트,스크립트는 src 의 같은 이름 파일이 같은 make 를 불러 같은 이름으로 내보냄)
 // 경비행기(4인승 단발기), 헬리콥터(중형 기동헬기), 낙하산 3D 모델 및 공력 물리
-import * as THREE from '../three-ns.js';
-import { getFleetMeta } from './models.js';
-import { axes, makeGeo, getSh } from '../streamer.js';
+export default function make(__lib) {
+const { THREE, getFleetMeta, axes, makeGeo, getSh } = __lib;
 
 const { sin, cos, abs, min, max, pow } = Math, { clamp, lerp } = THREE.MathUtils;
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .22, roughness: .42, side: THREE.DoubleSide });
@@ -22,7 +22,7 @@ const part = (arr, name, pos) => { const s = mk(); boxes(s, arr); const m = toMe
 
 let cPlane, cHeli, cPara;
 
-export function createPlane() {
+function createPlane() {
   if (cPlane) return cPlane.clone(true);
   const FC = getSh().ui.fltC, root = Object.assign(new THREE.Group(), { name: FC[5] }), b = mk(), C = getFleetMeta().plane_4s, W = 0xf2f4f7;
   root.userData.fleetId = FC[5];
@@ -33,7 +33,7 @@ export function createPlane() {
   return (cPlane = root).clone(true);
 }
 
-export function createHeli() {
+function createHeli() {
   if (cHeli) return cHeli.clone(true);
   const FC = getSh().ui.fltC, root = Object.assign(new THREE.Group(), { name: FC[6] }), b = mk(), H = getFleetMeta().heli;
   root.userData.fleetId = FC[6];
@@ -41,7 +41,7 @@ export function createHeli() {
   return (cHeli = root).clone(true);
 }
 
-export function createParachute() {
+function createParachute() {
   const nm = getSh().ui.fltC[14];
   if (!cPara) {
     const s = mk(), cols = getFleetMeta().para;
@@ -56,7 +56,7 @@ export function createParachute() {
   const m = Object.assign(new THREE.Mesh(cPara, mat), { name: nm, visible: false }); m.userData.sharedGeo = true; return m;
 }
 
-export function updateAircraft(mesh, id, c, keys, dt, heightAt, clampWorld, velVec, coll) {
+function updateAircraft(mesh, id, c, keys, dt, heightAt, clampWorld, velVec, coll) {
   const FC = getSh().ui.fltC, [fb, side, boost, ud, acc, brk] = axes(keys), lr = -side;
   const g = heightAt(c.pos.x, c.pos.z), isC = id === FC[5];
   if (isC) {
@@ -92,4 +92,6 @@ export function updateAircraft(mesh, id, c, keys, dt, heightAt, clampWorld, velV
     const air = c.pos.y > g + .3, mr = mesh.getObjectByName(FC[12]), tr = mesh.getObjectByName(FC[13]);
     if (mr) mr.rotation.y += (air ? 24 : 11) * dt; if (tr) tr.rotation.x += (air ? 32 : 16) * dt;
   }
+}
+return { createPlane, createHeli, createParachute, updateAircraft };
 }

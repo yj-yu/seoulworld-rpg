@@ -1,3 +1,4 @@
+// 번들 밖 모듈(public/app-ext, public/app-ext/fleet.js 가 부름)
 // FMB는 wheel()의 첫 사각형 정점을 안쪽(.96r)부터 바깥쪽(r)까지 순서대로 담는다.
 // 이 두 점은 축 높이 y=r에서 +Z를 향한다. 안쪽 폭 끝과 바깥 숄더 사이의 23mm 오프셋은
 // scripts/lib/fleet-bake/models.js의 rx, mid와 같다. 림과 스포크까지 같은 원통 안에 연속으로 놓인다.

@@ -1,5 +1,8 @@
-import { createZoneManager } from './zones.js';
-import { createFleetManager, setFleetSpecs, loadFleetPack, loadFleetFull } from './fleet/index.js';
+import { FLEET_ORDER, setFleetSpecs } from './fleet/specs.js';
+import * as FleetModels from './fleet/models.js';
+import { loadFleetPack, loadFleetFull } from './fleet/models.js';
+import { steerRoad } from './fleet/handling.js';
+import { fleetBrake, fleetNight } from './fleet/exterior.js';
 import { createRooftopProps } from './props/rooftop-props.js';
 import { createAllStreetProps } from './street-props-bundle.js';
 import { createSubwaySystem, loadSubwayMeta } from './subway.js';
@@ -7,7 +10,6 @@ import './npc/npc.css';
 import { DataTexture, RGBAFormat, FloatType, NearestFilter, MeshDepthMaterial } from 'three';
 import { wanted, lifeText } from './traffic/street-life.js';
 import { FleetSpecs } from './fleet/specs.js';
-import { createWeatherSystem } from './weather.js';
 import './mobile-touch.css';
 import './avatar/avatar.css';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -18,7 +20,9 @@ import { createBusStops } from './props/bus-stops.js';
 import { createMountainDecks } from './props/mountain-decks.js';
 import * as THREE from './three-ns.js';
 import './community.css';
-import { fmt, segProj, getSh, mkEl, ldJ, svJ, makeGeo, colGeo, assetUrl, n3, lruG } from './streamer.js';
+import { fmt, segProj, getSh, mkEl, ldJ, svJ, makeGeo, colGeo, assetUrl, n3, lruG, heightAt as sHeightAt, sampleTri, bounds, nightUniform, axes } from './streamer.js';
+import { disposeObject3D, warmObj, dropCpu } from './zero-hitch.js';
+import earcut from './earcut.js';
 import { loadGlbGeometries } from './glb-lite.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as Dist from './districts.js';
@@ -26,6 +30,14 @@ import * as Dist from './districts.js';
 // 레이싱, 퀘스트는 번들 밖 모듈(public/racing, public/quests). 쓰는 번들 함수는 여기서 한 번 넘겨 준다.
 const extMod = n => (globalThis.__koopLib ||= { THREE, GLTFLoader, lruG, fmt, segProj, getSh, mkEl, ldJ, svJ, makeGeo, colGeo, loadGlbGeometries, mergeGeometries, Dist, pem: parseExternalMapInput, SEOUL_DONGS: Dist.SEOUL_DONGS, assetUrl, n3, wanted, lifeText, FleetSpecs, T3: { DataTexture, RGBAFormat, FloatType, NearestFilter, MeshDepthMaterial } }, import(/* @vite-ignore */ new URL(`${n}/${n}.js`, document.baseURI).href));
 export { createKoreaStreamer } from './korea-stream.js';
+// 번들 밖으로 옮긴 큰 기능(public/app-ext: 구역 로더, 날씨, 차량,항공 플릿; 번들 줄이기 2026-12-13): URL로 한 번 불러 의존성을 넘긴다.
+// 의존성은 예전 src 모듈이 가져오던 것과 같은 것(모듈 범위 이름: streamer.js 의 heightAt,assetUrl 등). node 테스트는 src 의 같은 이름 파일이 같은 make 를 부른다
+const APP_DEPS = {
+  zones: () => ({ THREE, mergeGeometries, heightAt: sHeightAt, sampleTri, assetUrl, bounds, nightUniform, disposeObject3D, warmObj, dropCpu, loadGlbGeometries, earcut }),
+  weather: () => ({ THREE, SEOUL_ORIGIN: Dist.SEOUL_ORIGIN }),
+  fleet: () => ({ THREE, FleetSpecs, FLEET_ORDER, setFleetSpecs, steerRoad, fleetBrake, fleetNight, FleetModels, getFleetMeta: FleetModels.getFleetMeta, disposeObject3D, getSh, axes, fmt, makeGeo, lifeText }),
+}, appExtP = {};
+const appExt = n => (appExtP[n] ||= import(/* @vite-ignore */ new URL(`app-ext/${n}.js`, document.baseURI).href).then(m => m.default(APP_DEPS[n]())));
 
 const { min: Mn, max: Mx, abs: Ma, round: Mr, hypot: Mh, sin: Ms, cos: Mc, tan: Mtan, atan: Matan, PI } = Math;
 
@@ -52,7 +64,7 @@ export function createLazy(A) {
 
   return {
     fleet: async () => {
-      setFleetSpecs(worldStatic.fleetSpecs); await loadFleetPack(assetUrl('models/fleet-pack.fmb'));
+      setFleetSpecs(worldStatic.fleetSpecs); const [{ createFleetManager }] = await Promise.all([appExt('fleet'), loadFleetPack(assetUrl('models/fleet-pack.fmb'))]);
       const f = R.fleet = createFleetManager({ scene, st, coll, heightAt, surfaceAt, clampWorld: clampW, onToast: toast, onModeChange: a => { if (a === 'summon') toggleCar(true); else if (a === 'wreck') setMode('walk'); } });
       f.root.position.copy(st.car.pos); f.root.rotation.y = st.car.yaw;
       if (!isLow()) setTimeout(() => loadFleetFull().catch(() => {}), 45e3); // 데스크톱은 첫 화면이 다 받힌 뒤 다른 차들을 미리 받아 둔다(폰은 필요할 때)
@@ -78,7 +90,7 @@ export function createLazy(A) {
       import(/* @vite-ignore */ new URL('hanriver/han-water.js', document.baseURI).href).then(m => (R.hw = m.createHanWater({ THREE, scene, assetUrl }))).catch(() => {});
       return R.traffic;
     },
-    weather: () => (R.weather = createWeatherSystem({ scene, origin: O, streamer, onToast: toast, autoFetch: true })),
+    weather: async () => { const { createWeatherSystem } = await appExt('weather'); return (R.weather = createWeatherSystem({ scene, origin: O, streamer, onToast: toast, autoFetch: true })); },
     subway: async () => {
       const [, stationsRaw] = await Promise.all([loadSubwayMeta(), getSubway()]);
       R.subway = createSubwaySystem({ scene, origin: O, heightAt, sampleTerrainPair, mapRoads: manifest.mapRoads, streamer, onTeleport: (x, z) => teleport(x, z), onToast: toast, stationsRaw });
@@ -102,6 +114,7 @@ export function createLazy(A) {
     },
     racing: async () => { const { loadRacingMeta, createRacingManager } = await extMod('racing'); await loadRacingMeta(); return (R.racing = createRacingManager({ scene, st, env, streamer, heightAt, surfaceAt, ensureFleet, setMode, teleport, assetUrl, onToast: toast })); },
     zones: async () => {
+      const { createZoneManager } = await appExt('zones');
       R.zones = createZoneManager(scene, manifest.zones, (c, n, t) => { const b = document.body.classList; b.toggle('zl', n < t); clearTimeout(R.zlT); R.zlT = setTimeout(() => b.remove('zl'), 2e4); } /* 캠퍼스 불러오기는 알림 대신 위치판의 작은 돌림표 (6차) */, { origin: O, coll, isCutaway: () => !!env?.cutaway, addTrees: streamer.addTrees });
       await R.zones.ready; R.zones.update(st.pos); return R.zones;
     },

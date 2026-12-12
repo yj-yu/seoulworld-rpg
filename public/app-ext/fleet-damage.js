@@ -1,12 +1,13 @@
+// 번들 밖 모듈(public/app-ext, src/lazy-entry.js 가 URL로 불러 make(의존성)을 부름; node 테스트,스크립트는 src 의 같은 이름 파일이 같은 make 를 불러 같은 이름으로 내보냄)
 // 플레이어 차량 파손 (2026-12-10): 내구도, 흰 연기 → 검은 연기 → 불 → 폭발, 폭발 뒤 탈출.
 // 입자는 InstancedMesh 1개(구 20면), 폭발 섬광은 메시 1개. 둘 다 쓸 때만 보인다. 외부 에셋 없음.
-import * as THREE from '../three-ns.js';
-import { lifeText } from '../traffic/street-life.js';
+export default function make(__lib) {
+const { THREE, lifeText } = __lib;
 
 const { min, max, random, sin, cos, PI, abs } = Math;
 const N = 72;
 
-export function createCarDamage({ scene, st, onToast, onWreck }) {
+function createCarDamage({ scene, st, onToast, onWreck }) {
   const geo = new THREE.SphereGeometry(0.5, 7, 5), mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.62, depthWrite: false });
   const puffs = Object.assign(new THREE.InstancedMesh(geo, mat, N), { frustumCulled: false, name: 'car-damage-fx' });
   puffs.count = 0; puffs.setColorAt(0, new THREE.Color()); scene.add(puffs);
@@ -82,4 +83,6 @@ export function createCarDamage({ scene, st, onToast, onWreck }) {
     set onRepair(fn) { onRepair = fn; },
     dispose() { scene.remove(puffs); puffs.dispose(); geo.dispose(); mat.dispose(); },
   };
+}
+return { createCarDamage };
 }
