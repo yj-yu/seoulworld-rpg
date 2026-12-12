@@ -748,7 +748,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   }
   agents.push(...icLate);
   // [BLDG-B] city bus agents (bi 0 .. busN - 1): the regional day service by hour keeps the first RX.busesOut(busN, hour)
-  const busN = agents.filter(a => a.isBus && !a.c0).length;
+  const cityBuses = agents.filter(a => a.isBus && !a.c0), busN = cityBuses.length;
 
   // 신호등 기둥(약 1,300 삼각형)도 차처럼 poleMesh는 자료(충돌용 행렬), 그리는 것은 시야 안 기둥만 채우는 poleR('-lo', 같은 정점 버퍼).
   const MAX_HEADS = 120, poleMesh = makeIM(buildTrafficPoleGeometry(), signalPoleMat, MAX_HEADS, 'traffic-light-poles'), lampMesh = makeIM(new THREE.BoxGeometry(0.28, 0.26, 0.3), lampMat, MAX_HEADS * 3, 'traffic-light-lamps');
@@ -888,21 +888,26 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   // 고정밀 차종의 바퀴 찾기는 불러온 직후 한꺼번에 하지 않고 프레임마다 한 차종씩(끊김 방지)
   let glbVehMat, farLod = false; const wheelQ = [];
   // 거리 LOD (2026-12-11): 차 1대 GLB가 8천~1만6천 삼각형이라 전부 고정밀로 그리면 지상 장면 삼각형의 절반(약 170만)이었다.
-  // 카메라 HI_R 안의 가까운 차만 차종별 고정밀 InstancedMesh(hiIM, 차종당 HI_N칸, +1 DC)로 옮겨 그리고,
-  // 저폴리 원본(im)에서는 aHid=1로 접어 숨긴다. 60 m 넘게 날면 고정밀은 0대.
-  const HI_R2 = 140 * 140, HI_N = 12;
+  // PC는 차종별로 12칸, 저사양은 청색/녹색 노선이 고정밀 버스 한 메시(2칸, 최대 1 draw call)를 공유한다.
+  // 원거리 목록에서는 고정밀로 그린 칸을 뺀다. 60 m 넘게 날면 고정밀은 0대.
+  const HI_R2 = 140 * 140, HI_N = lowSpec ? 2 : 12;
+  let busBatch;
   const setFarLod = (f, x, z) => { if (f !== farLod) { farLod = f; syncHi(x, z); } };
-  if (!lowSpec) for (const f of ['', '-2']) loadGlbGeometries(assetUrl(`models/seoul-traffic${f}.glb`)).then(g => {
+  for (const f of lowSpec ? ['bus'] : ['bus', 'traffic', 'traffic-2']) loadGlbGeometries(assetUrl(`models/seoul-${f}.glb`)).then(g => {
     if (disposed) return;
     if (!glbVehMat) glbVehMat = trafficMat.clone(), glbVehMat.defines.TGLB = 1, glbVehMat.onBeforeCompile = trafficMat.onBeforeCompile;
     for (const im of meshList) {
       const n = g[im.name.slice(8).replace(/.+Bus/, 'bus')]; if (!n || im.hiIM) continue;
-      const q = n.clone(), sa = new Float32Array(HI_N), h = makeIM(q, glbVehMat, HI_N, im.name + '-hi', 1);
-      q.busRows = im.rIM.geometry.busRows;
+      if (lowSpec && !im.rIM.geometry.busRows) continue;
+      im.lo = [im.geometry, im.material];
+      if (busBatch) { im.hi = busBatch.hi; im.hiIM = busBatch.hiIM; continue; }
+      const q = lowSpec ? n : n.clone(), sa = new Float32Array(HI_N), h = makeIM(q, glbVehMat, HI_N, im.name + '-hi', 1);
+      q.busRows = lowSpec ? [0, busN] : im.rIM.geometry.busRows;
+      if (lowSpec) busBatch = im;
       wheelQ.push(im);
       q.setAttribute('aSig', new InstancedBufferAttribute(sa, 1)); h.count = 0; h.sigA = sa;
       h.setColorAt(0, _col.setHex(0xffffff));
-      im.lo = [im.geometry, im.material]; im.hi = [q, h.material]; im.hiIM = h;
+      im.hi = [q, h.material]; im.hiIM = h;
     }
   }).catch(() => {});
   // aSig에는 칸 번호 x 32를 더해 넘긴다(앞 5비트 = 깜빡이,브레이크,경광등). 셰이더 vP.w = floor(aSig / 32)로 차마다 무늬가 칸을 따라간다.
@@ -913,17 +918,36 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     syX = cx; syZ = cz;
     if (cam) _fr.setFromProjectionMatrix(_fm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const vx = cam ? cam.matrixWorld.elements[12] : cx, vz = cam ? cam.matrixWorld.elements[14] : cz;
+    // 저사양은 주차 슬롯과 카메라 뒤 차량을 제외한 실제 운행 버스 중 가까운 두 대만 고른다.
+    // 노선별로 나누지 않아 한 종류의 버스만 보일 때도 두 칸을 쓸 수 있다.
+    let first, second;
+    if (busBatch) {
+      busBatch.hiIM.count = 0;
+      let d1 = 55 * 55, d2 = d1;
+      if (!farLod && busBatch.hiIM.material !== glbVehMat) for (const a of cityBuses) {
+        const m = a.im.instanceMatrix.array, o = a.slot * 16;
+        if (!a.active || a.slot >= a.im.count || m[o] ** 2 + m[o + 2] ** 2 < 1e-6) continue;
+        const x = m[o + 12], y = m[o + 13] + 1.5, z = m[o + 14];
+        const d = (x - vx) ** 2 + (z - vz) ** 2 + (cam ? (y - cam.matrixWorld.elements[13]) ** 2 : 0);
+        if (d >= d2 || cam && !_fr.intersectsSphere(_sp.set(_pos.set(x, y, z), 6))) continue;
+        if (d < d1) { second = first; d2 = d1; first = a; d1 = d; }
+        else { second = a; d2 = d; }
+      }
+    }
     for (const im of meshList) {
       const h = im.hiIM, r = im.rIM, M = im.instanceMatrix.array, C = im.instanceColor?.array, HC = h?.instanceColor?.array, RM = r.instanceMatrix.array, RC = r.instanceColor?.array;
       if (C && !RC) r.setColorAt(0, _col.setHex(0xffffff));
-      let j = 0, n = 0;
+      let j = lowSpec && h ? h.count : 0, n = 0;
       for (let i = 0; i < im.count; i++) {
-        const o = i * 16, dx = M[o + 12] - cx, dz = M[o + 14] - cz, live = M[o] * M[o] + M[o + 2] * M[o + 2] > 1e-6, near = h && !farLod && j < HI_N && live && dx * dx + dz * dz < HI_R2;
+        const o = i * 16, dx = M[o + 12] - cx, dz = M[o + 14] - cz, live = M[o] * M[o] + M[o + 2] * M[o + 2] > 1e-6;
+        const near = h && !farLod && j < HI_N && live && (lowSpec
+          ? first?.im === im && first.slot === i || second?.im === im && second.slot === i
+          : dx * dx + dz * dz < HI_R2);
         if (near) {
           const HM = h.instanceMatrix.array;
           for (let k = 0; k < 16; k++) HM[j * 16 + k] = M[o + k];
           if (C && HC) HC[j * 3] = C[i * 3], HC[j * 3 + 1] = C[i * 3 + 1], HC[j * 3 + 2] = C[i * 3 + 2];
-          h.sigA[j++] = im.sigA[i] + 32 * i;
+          h.sigA[j++] = im.sigA[i] + 32 * (i + (lowSpec ? r.geometry.busRows[0] : 0));
         } else if (live && (!cam || _fr.intersectsSphere(_sp.set(_pos.set(M[o + 12], M[o + 13], M[o + 14]), 12 + 0.25 * Mhypot(M[o + 12] - vx, M[o + 14] - vz))))) {
           for (let k = 0; k < 16; k++) RM[n * 16 + k] = M[o + k];
           if (C) { const RC2 = r.instanceColor.array; RC2[n * 3] = C[i * 3]; RC2[n * 3 + 1] = C[i * 3 + 1]; RC2[n * 3 + 2] = C[i * 3 + 2]; }
