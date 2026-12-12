@@ -1,4 +1,5 @@
 // 서울시 버스 노선,배차 기반 AI 시내버스 + 도로 그래프 기반 AI 차량 및 신호등 연동
+import roundabouts from './roundabouts.json' with { type: 'json' };
 import * as THREE from '../three-ns.js';
 import { InstancedBufferAttribute } from 'three';
 import { parkedGeometry, loadTrafficPack as _loadTrafficPack } from '../fleet/models.js';
@@ -205,14 +206,37 @@ const fArr = n => {
   if (!fPool || fAt + n > fPool.length) { fPool = new Float32Array(Math.max(65536, n)); fAt = 0; }
   return fPool.subarray(fAt, fAt += n);
 };
-function mkEdge(id, u, v, c, w, pts, ys) {
+// 청크의 일방통행 방향은 점 순서다. 양방향 상판만 역방향 경로를 만든다.
+export function viaductEdges(s, id = -1) {
+  const out = [], n = s.pts.length;
+  for (let rev = 0; rev < (s.o ? 1 : 2); rev++) {
+    const pts = new Float32Array(n * 2), ys = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = rev ? n - 1 - i : i;
+      pts[i * 2] = s.pts[k][0]; pts[i * 2 + 1] = s.pts[k][1]; ys[i] = s.ys[k];
+    }
+    const e = mkEdge(id - out.length, -1, -1, s.c, s.w, pts, ys);
+    if (e) { e.ow = +!!s.o; out.push(e); }
+  }
+  return out;
+}
+
+// 횡가속도 2 m/s²를 가정한 추정 속도, 최대 30 km/h.
+const ringSpeed = e => Mmin(8.33, Msqrt(2 * e.ring));
+export function turnOf(e, n) {
+  if (e.ring && n?.ring) return 0;
+  const r = n ? n.dx0 * -e.dz1 + n.dz0 * e.dx1 : 0;
+  return r > 0.4 ? 2 : r < -0.4 || (e.u >= 0 && n?.v === e.u) ? 1 : 0;
+}
+
+function mkEdge(id, u, v, c, w, pts, ys, ring = 0) {
   const n = pts.length >> 1, cumLen = fArr(n);
   let L = 0;
   for (let i = 1; i < n; i++) cumLen[i] = (L += Mhypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]));
-  if (L < (ys ? 12 : 6)) return null;
+  if (L < (ring ? 1 : ys ? 12 : 6)) return null;
   const k = n * 2, l0 = cumLen[1] || 1, l1 = L - cumLen[n - 2] || 1;
   return {
-    id, u, v, c, w, pts, ys, cumLen, L, mx: (pts[0] + pts[k - 2]) * 0.5, mz: (pts[1] + pts[k - 1]) * 0.5,
+    id, u, v, c, w, pts, ys, ring, cumLen, L, mx: (pts[0] + pts[k - 2]) * 0.5, mz: (pts[1] + pts[k - 1]) * 0.5,
     dx0: (pts[2] - pts[0]) / l0, dz0: (pts[3] - pts[1]) / l0, dx1: (pts[k - 2] - pts[k - 4]) / l1, dz1: (pts[k - 1] - pts[k - 3]) / l1,
     b: c <= 2 && (!ys || w >= 6.5), bridge: false, el: -1, ea: 0, stopS: -1, sn: '',
     ri: -1, sep: 0, ow: 0, crA: null, clA: null, cr: 0, cl: 0, ib: false, ibL: null, ibR: 0, icr: null, // 나중에 붙는 필드를 미리 두어 모든 간선이 한 모양(객체 안 슬롯)을 쓴다
@@ -241,19 +265,34 @@ export function buildRoadGraph(mapRoads, places, zones, mapOW, mapW) {
   const roads = [], rOW = [], rI = [], cellTouch = new Map(), nodes = [], nodeGrid = new Map(), edges = [];
   const pushMap = (m, k, ...v) => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(...v); };
   const kF = (x, z, s) => cellKey(Mfloor(x / s), Mfloor(z / s)), k4 = (x, z) => cellKey(Mround(x / 4), Mround(z / 4));
+  // 청크에 남은 원호를 복원한다. 다른 지역이나 버전의 그래프에는 적용하지 않는다.
+  const arcs = new Map(), extra = [], links = [], ringOf = new Map();
+  for (const [radius, approaches, ...rows] of roundabouts) {
+    if (!rows.every(([i, , , x, z]) => i < 0 || (mapRoads?.[i] && Mhypot(mapRoads[i][2] - x, mapRoads[i][3] - z) < 1.3))) continue;
+    links.push(...approaches);
+    for (const [i, ...road] of rows) {
+      ringOf.set(road, radius);
+      if (i < 0) extra.push(road);
+      else arcs.set(i, road);
+    }
+  }
   (mapRoads || []).forEach((r, i) => { if (r[0] <= 4 && r.length >= 6) {
+    if (arcs.has(i)) { roads.push(arcs.get(i)); rOW.push('1'); rI.push(i); return; }
     // 일방 선의 지도 폭이 등급 기본값(18,22m)이라 실제 청크 차도보다 넓은 곳은 청크 폭(manifest.mapW)을 쓴다(고가 램프 등).
     roads.push(mapW?.[i] ? [r[0], mapW[i], ...r.slice(2)] : r); rOW.push(mapOW?.[i]); rI.push(i);
     const seen = new Set();
     for (let i = 2; i + 1 < r.length; i += 2) { const k = k4(r[i], r[i + 1]); if (!seen.has(k)) { seen.add(k); cellTouch.set(k, (cellTouch.get(k) || 0) + 1); } }
   } });
-  const nodeAt = (x, z, cls) => {
+  for (const road of extra) { roads.push(road); rOW.push('1'); rI.push(-1); }
+  for (const road of links) { roads.push(road); rOW.push('1'); rI.push(-2); }
+  const nodeAt = (x, z, cls, ring = 0) => {
     const gx = Mround(x / 5), gz = Mround(z / 5);
     let bi = -1, bd = 49;
-    eachNear(nodeGrid, gx, gz, id => { const n = nodes[id], d = (n[0] - x) ** 2 + (n[1] - z) ** 2; if (d < bd) { bd = d; bi = id; } });
+    eachNear(nodeGrid, gx, gz, id => { const n = nodes[id], d = (n[0] - x) ** 2 + (n[1] - z) ** 2; if (d < bd && (!(ring || n.ring) || d < 2.25)) { bd = d; bi = id; } });
     if (bi >= 0) { nodes[bi][2] = Mmin(nodes[bi][2], cls); return bi; }
     const id = nodes.length;
     nodes.push([x, z, cls, [], -1, id]);
+    if (ring) nodes[id].ring = ring;
     pushMap(nodeGrid, cellKey(gx, gz), id);
     return id;
   };
@@ -286,7 +325,7 @@ export function buildRoadGraph(mapRoads, places, zones, mapOW, mapW) {
     }
     return k ? [k, hit >= n * 0.6 ? sep / hit : 0] : hit >= n * 0.6 ? [left * 2 >= hit ? 1 : -1, sep / hit] : null;
   });
-  const pushPair = (u, v, cls, w, arr, ow, ri) => {
+  const pushPair = (u, v, cls, w, arr, ow, ri, ring) => {
     if (u === v || arr.length < 4) return;
     // 30m 안에서 되돌아가는(130도 넘게 꺾이는) 꼭짓점이 있는 구간은 지도 선 오류(교차로 고리 등)라 차가 서로 겹쳐 달리므로 뺀다.
     for (let i = 2; i + 3 < arr.length; i += 2) {
@@ -299,13 +338,21 @@ export function buildRoadGraph(mapRoads, places, zones, mapOW, mapW) {
     for (let i = 0; i < n; i += 2) { rev[n - 2 - i] = arr[i]; rev[n - 1 - i] = arr[i + 1]; }
     for (const [a, b, P, s] of [[u, v, pts, 1], [v, u, rev, -1]]) {
       if (ow && ow[0] !== s) continue;
-      const e = mkEdge(edges.length, a, b, cls, w, P);
+      const e = mkEdge(edges.length, a, b, cls, w, P, null, ring);
       if (!e) return;
       e.bridge = h === 1; e.ri = ri; if (ow) ow[1] ? e.sep = ow[1] : e.ow = 1;
       edges.push(e); nodes[e.u][3].push(e.id);
     }
   };
+  // 회전부는 7 m보다 짧은 호가 있어 일반 노드 병합 전에 등록한다.
+  for (const [p, radius] of ringOf) nodeAt(p[2], p[3], p[0], radius);
   roads.forEach((P, ri) => {
+    const i = rI[ri], ring = ringOf.get(P);
+    if (ring || i === -2) {
+      const u = nodeAt(P[2], P[3], P[0], ring), v = nodeAt(P.at(-2), P.at(-1), P[0], ring);
+      pushPair(u, v, P[0], P[1], P.slice(2), [1, 0], i, ring);
+      return;
+    }
     let run = [P[2], P[3]], u = nodeAt(P[2], P[3], P[0]);
     for (let i = 4; i + 1 < P.length; i += 2) {
       const x = P[i], z = P[i + 1];
@@ -324,7 +371,7 @@ export function buildRoadGraph(mapRoads, places, zones, mapOW, mapW) {
   });
   const candNodes = [], candGrid = new Map();
   for (const n of nodes) {
-    if (n[2] > 2 || n[3].length < 3 || inCampus(n[0], n[1])) continue;
+    if (n.ring || n[2] > 2 || n[3].length < 3 || inCampus(n[0], n[1])) continue;
     let md = 1, e0 = edges[n[3][0]];
     for (let i = 1; i < n[3].length; i++) md = Mmin(md, Mabs(e0.dx0 * edges[n[3][i]].dx0 + e0.dz0 * edges[n[3][i]].dz0));
     if (md < 0.72) { candNodes.push(n); pushMap(candGrid, kF(n[0], n[1], 40), n); }
@@ -510,7 +557,9 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     if (!(y > -1e8)) y = gh + roadLift(e);
     return coverAt?.(x, z) === 3 && y < 5.05 ? 5.05 : y;
   };
-  const vEdges = [];
+  // 같은 청크를 다시 훑어도 기존 차의 경로와 새 차의 합류 판정은 같은 간선을 참조한다.
+  const vEdges = [], decks = new WeakMap();
+  let deckId = -1;
   let lastVC = -1;
   // 플레이어 시야 밖인가(300m 밖이거나 카메라 뒤쪽). 차를 없애거나 옮기는 일은 시야 밖에서만 한다(눈앞에서 사라지지 않게).
   const unseen = (x, z, px, pz) => { const ca = (st?.camYaw ?? (st?.yaw ?? 0) - PI) + PI, dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz; return d2 > 9e4 || dx * Msin(ca) + dz * Mcos(ca) < 0.35 * Msqrt(d2); };
@@ -518,11 +567,14 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     const cc = streamer?.committedCount ?? 0, had = vEdges.length;
     if (!streamer?.roadWaysAround || (!force && cc === lastVC)) return;
     lastVC = cc; vEdges.length = 0;
-    for (const s of streamer.roadWaysAround(px, pz, 550)) if (s.ys && s.c <= 4 && s.w >= 4.5) for (let rev = 0; rev < 2; rev++) {
-      const n = s.pts.length, pts = new Float32Array(n * 2), ys = new Float32Array(n);
-      for (let i = 0; i < n; i++) { const k = rev ? n - 1 - i : i; pts[i * 2] = s.pts[k][0]; pts[i * 2 + 1] = s.pts[k][1]; ys[i] = s.ys[k]; }
-      const e = mkEdge(-1 - vEdges.length, -1, -1, s.c, s.w, pts, ys);
-      if (e) vEdges.push(e);
+    for (const s of streamer.roadWaysAround(px, pz, 550)) if (s.ys && s.c <= 4 && s.w >= 4.5) {
+      let list = decks.get(s);
+      if (!list) {
+        list = viaductEdges(s, deckId);
+        deckId -= list.length;
+        decks.set(s, list);
+      }
+      for (const e of list) vEdges.push(e);
     }
     if (!force && !had && vEdges.length) for (let i = 1; i < agents.length; i += 2) { const a = agents[i]; if (a !== ridingAgent && !a.edge?.ys && (!a.active || unseen(a.motion[4], a.motion[6], px, pz))) spawnAgent(a, px, pz, i + 1); }
   };
@@ -1216,14 +1268,14 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   const laneSpan = (e, s, L = laneLeft(e, s)) => (e.ys ? -e.w * 0.5 : e.sep || e.ow ? Mmax(-L, -(e.sep || e.w) * 0.5) : L < 0 ? -L : (laneRight(e, s) - L) * 0.5);
   const tlS = [0, 0];
   // e.nl: OSM 차로 수(public/carjack/street-traffic.js가 채움). 그린 차도 폭보다 많을 수는 없다
-  const laneCount = e => (e.ys ? 1 : Mmax(1, Mmin(e.nl || 4, 4, Mround((laneRight(e) - laneSpan(e)) / 3.4))));
+  const laneCount = e => (e.ys && !e.ow ? 1 : Mmax(1, Mmin(e.nl || 4, 4, Mround((laneRight(e) - laneSpan(e)) / 3.4))));
   const laneMin = (e, wid, s) => (e.sep || e.ys || e.ow ? laneSpan(e, s) : -laneLeft(e, s)) + wid * 0.5 + 0.3;
   const laneOffset = (e, lane, wid = 1.9, s = -1) => {
     const a = laneSpan(e, s), b = s < 0 ? laneRight(e, s) : Mmin(laneRight(e, Mmax(0, s - 5)), laneRight(e, s), laneRight(e, s + 5)), h = wid * 0.5 + 0.3, n0 = laneCount(e);
     // 차도가 좁아지는 곳은 차로 수를 줄여(바깥 차로가 안쪽으로 합류) 나란히 겹치지 않는다.
     const n = s >= 0 && n0 > 1 ? Mmax(1, Mmin(n0, Mfloor((b - a) / 3))) : n0;
     lane = Mmin(lane, n - 1);
-    const o = e.ys ? Mmin(3.1, Mmax(0.8, e.w * (e.w < 9 ? 0.15 : 0.22))) : n === 1 && !e.sep && !e.ow ? a + Mmin(3.1, Mmax(0.8, (b - a) * 0.44)) : a + (b - a) * (lane + 0.5) / n;
+    const o = e.ys && !e.ow ? Mmin(3.1, Mmax(0.8, e.w * (e.w < 9 ? 0.15 : 0.22))) : n === 1 && !e.sep && !e.ow ? a + Mmin(3.1, Mmax(0.8, (b - a) * 0.44)) : a + (b - a) * (lane + 0.5) / n;
     const lo = laneMin(e, wid, s), hi = b - h;
     return lo > hi ? (lo + hi) * 0.5 : Mmax(lo, Mmin(hi, o));
   };
@@ -1277,6 +1329,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     // [BLDG-B] a coach placed on a city road starts within the 14 m/s city cap (advanceAgentSpeed), not at 0.6 or 0.8 of its expressway
     // speed (it showed 14.6 m/s on city roads after a respawn; on busy weekdays the cars ahead hid it)
     if (ag.hw && e.c) m[1] = Mmin(m[1], 14);
+    if (e.ring) m[1] = Mmin(m[1], ringSpeed(e));
     if (at) { m[0] = at[1]; m[1] = 0; ag.kb = simTime + 3; }
     if (e.rw) RW.spawn(ag, e, m[0]);
     // 신호 교차로 앞에 나타나면 정지선보다 앞에, 정지선 앞에서 설 수 있는 속도로 시작한다(나타나자마자 적신호를 지나치지 않게).
@@ -1877,7 +1930,6 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     return 0;
   }
   // 옆 차로가 비었을 때만 차로를 바꾼다(옆이나 바로 앞뒤에 같은 방향 차가 있으면 깜빡이만 켜고 기다린다).
-  function turnOf(e, n) { const r = n ? n.dx0 * -e.dz1 + n.dz0 * e.dx1 : 0; return r > 0.4 ? 2 : r < -0.4 || n?.v === e.u ? 1 : 0; }
   // 좌회전은 1차로, 우회전은 끝 차로에서. 직진할 길이 없는 T자 교차로는 왼쪽 절반이 좌회전, 오른쪽 절반이 우회전 차로.
   function laneFits(e, t, lane, n) {
     if (!t || n < 2) return true;
@@ -1914,6 +1966,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     let sp = ag.pursuit ? 23 : ag.sr ? 17 : ag.maxSpeed;
     // [BLDG-B] coaches keep their 22 m/s for expressways (c 0); on city roads (terminal loops) 14 m/s
     if (ag.hw && e.c) sp = Mmin(sp, 14);
+    if (e.ring) sp = Mmin(sp, ringSpeed(e));
     // [BLDG-B] rush hour congestion near the big regional junctions (jamL by hour, e.jw by place; traffic-ext/regional.js jamSpeed)
     jamK = e.jw && jamL && !ag.pursuit && !ag.sr ? e.jw * jamL : 0;
     if (jamK) sp = RX.jamSpeed(sp, jamK);
@@ -1937,9 +1990,13 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
       if (!laneFits(e, ag.turn, ag.lane, n)) { const alt = chooseNextEdge(ag, e, c => laneFits(e, turnOf(e, c), ag.lane, n)); if (alt) ag.nx = alt, ag.n2 = alt.L < 30 ? chooseNextEdge(ag, alt) : null, ag.n2e = alt, ag.turn = turnOf(e, alt); }
     }
     if (rem < 60 && !ag.pursuit) {
+      if (!e.ring && ag.nx?.ring) {
+        const vc = circulating.has(e.v) ? 0 : ringSpeed(ag.nx);
+        sp = Mmin(sp, Msqrt(vc * vc + 5 * Mmax(0, rem - hl - 1)));
+      }
       if (ag.nx) { const vc = 5 + 13 * Mmax(0, e.dx1 * ag.nx.dx0 + e.dz1 * ag.nx.dz0) ** 3; sp = Mmin(sp, Msqrt(vc * vc + 5 * Mmax(0, rem - 3))); }
       // 다음 길 입구에 다른 차 꽁무니가 걸려 있으면(합류 지점) 들어가지 않고 이 길 끝에서 기다린다(차가 겹쳐 쌓이지 않음).
-      if (ag.nx && entS.get(ag.nx.id) < hl + 1) sp = Mmin(sp, Msqrt(3 * Mmax(0, rem - hl - 0.5)));
+      if (ag.nx && entS.get(entryKey(ag.nx, ag.nx.ys && ag.nx.ow ? pickLane(ag, ag.nx, 1) : 0)) < hl + 1) sp = Mmin(sp, Msqrt(3 * Mmax(0, rem - hl - 0.5)));
     }
     // 교차로를 빠져나가면(신호 중심에서 멀어지면) 진입 순번을 지운다.
     // 회전할 쪽 차로로 미리 옮긴다: 깜빡이를 1.2초 켠 뒤 한 차로씩. 회전 35m 앞부터 회전 쪽 깜빡이.
@@ -2022,7 +2079,7 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     // 버스는 정류장 40m 앞부터 연석 쪽으로 붙어 선다.
     const sK = ag.isBus ? e.stopS : ag.hw && !ag.ic ? e.ts : 0, l0 = sK > 0 && m[0] > sK - 40 && m[0] < sK + 8 || ag.kb > simTime || ag.hl && ag.hl.s - m[0] < 40 ? Mmin(laneRight(e, m[0] - ag.len * 0.5), laneRight(e, m[0]), laneRight(e, m[0] + ag.len * 0.5)) - ag.wid * 0.5 - 0.3 : laneOffset(e, ag.lane, ag.wid, m[0]), lt = ag.swT > 0 ? Mmin(l0, Mmax(laneMin(e, ag.wid, m[0]), l0 - 2.8)) : l0;
     const lo0 = ag.lo;
-    ag.lo = Number.isFinite(ag.lo) && dt && !e.ys ? Mmax(lt - 1.2, Mmin(lt + 1.2, ag.lo)) : lt;
+    ag.lo = Number.isFinite(ag.lo) && dt && (!e.ys || e.ow) ? Mmax(lt - 1.2, Mmin(lt + 1.2, ag.lo)) : lt;
     if (dt) { const r = dt * (ag.swT > 0 ? 1.2 : Mmin(1.8, 0.3 + m[1] * 0.35)); ag.lo += Mmax(-r, Mmin(r, lt - ag.lo)); }
     { const lm = laneMin(e, ag.wid, m[0]), hm = laneRight(e, m[0]) - ag.wid * 0.5 - 0.3; if (lm <= hm) ag.lo = Mmax(lm, Mmin(hm, ag.lo)); }
     let tx = _sampleOut[2], tz = _sampleOut[3];
@@ -2238,7 +2295,8 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
   //   the night density, the off ones near the player lingering for a minute)
   // [BLDG-A] V53 vanEve: evening home-delivery weight near Busan and Daegu homes (traffic-ext/freight.js homeAt), 0 elsewhere
   let respawnBudget = 0, rushH = NaN, cyc = null, tpFresh = 0, vanEve = 0;
-  const sirs = [], entS = new Map();
+  const entryKey = (e, lane) => e.id * 8 + (e.ys && e.ow ? lane : 0);
+  const sirs = [], entS = new Map(), circulating = new Set();
   function update(dt, playerPos, playerCarPos, npc) {
     curbBudget = 40;
     uNight.value = todN();
@@ -2262,12 +2320,14 @@ export function createTrafficManager({ scene, manifest, heightAt, sampleTerrainP
     const lvl = wanted.level, drive = st?.mode === 'drive' && playerCarPos && !st.car?.raceLock, car = drive ? st.car : null;
     refreshParked(px, pz);
     if (car) for (const q of parked) if ((q.motion[4] - px) ** 2 + (q.motion[6] - pz) ** 2 < 64) collidePlayerCar(q, car);
-    sirs.length = 0; entS.clear();
+    sirs.length = 0; entS.clear(); circulating.clear();
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
       if (!ag.active || !ag.edge) continue;
       if (ag.sr || ag.pursuit) sirs.push(ag);
-      const rs = ag.motion[0] - ag.len * 0.5; if (!(entS.get(ag.edge.id) <= rs)) entS.set(ag.edge.id, rs);
+      // 진입 차량은 약 2초 안에 합류점에 닿을 회전 차량에 양보한다.
+      if (ag.edge.ring && ag.edge.L - ag.motion[0] < ag.len * .5 + 2 * ag.motion[1] + 1) circulating.add(ag.edge.v);
+      const key = entryKey(ag.edge, ag.lane), rs = ag.motion[0] - ag.len * 0.5; if (!(entS.get(key) <= rs)) entS.set(key, rs);
       if (ag !== ridingAgent) addOb(ag.motion[4], ag.motion[5], ag.motion[6], 0, 0, ag);
     }
     if (npc) for (const list of [npc.active, npc.crowd]) if (list) for (let i = 0; i < list.length; i++) {
