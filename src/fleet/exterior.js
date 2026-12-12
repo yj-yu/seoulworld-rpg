@@ -2,6 +2,8 @@
 import { BufferAttribute } from '../three-ns.js';
 
 const cars = /^(?:traffic-)?(?:sedan(?:_[cl]|_mid)?|suv(?:_c|_mid|_ev)?|kcar_box|pickup_ev|roadster(?:_open)?|cab_2s|hatch|taxi|ev)$/;
+// 플레이어 차량의 기존 후미등 표면만 제동 때 밝힌다. 교통 차량은 aSig를 쓴다.
+export const fleetBrake = { value: 0 };
 const fleetMaterials = new WeakMap();
 export function finishCar(m, g, id, part) {
   if (!cars.test(id) || !g.attributes.color || (part && !/^(body|door-\d|windscreen)$/.test(part.n))) return m;
@@ -13,7 +15,7 @@ export function finishCar(m, g, id, part) {
     if (b < 0 || y < .19) continue;
     if (glass || y > .76 && (r < .014 && v > .013 && b > v * 1.21 && b < .02 ||
       r > .018 && r < .105 && v > 1.55 * r && b > 1.19 * v && b < 1.6 * v)) kind[i] = 2;
-    else if (z > 1.4 && y < 1.1 && v > .58 && b > .73 && b > r * 1.22) kind[i] = 3;
+    else if (z > 1.4 && y < 1.1 && v > .58 && (b > .73 && b > r * 1.22 || id === 'roadster' && z > 2.27 && b > r * 1.1)) kind[i] = 3;
     else if (z < -1.4 && r > .25 && v < .065 && b > v * .58) kind[i] = 4;
     else if (Math.max(r, v, b) > (part ? .09 : .68)) kind[i] = 1;
   }
@@ -29,9 +31,14 @@ export function finishCar(m, g, id, part) {
   m.defines.CAR_FINISH = 1;
   m.onBeforeCompile = shader => {
     prev(shader);
-    shader.vertexShader = 'attribute float aCoat; flat varying float vCoat; varying float vLampX;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat=aCoat;vLampX=position.x;');
-    shader.fragmentShader = 'flat varying float vCoat; varying float vLampX;\n' + shader.fragmentShader.replace('#include <lights_physical_fragment>', finish);
+    shader.uniforms.fleetBrake = part ? fleetBrake : { value: 0 };
+    // #include를 기준으로 선언을 넣는다. 빌드에서 독립 문자열 양끝의 줄바꿈은 사라진다.
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCoat; flat varying float vCoat; varying float vLampX;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat=aCoat;vLampX=position.x;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float fleetBrake; flat varying float vCoat; varying float vLampX;')
+      .replace('#include <lights_physical_fragment>', finish);
   };
   return m;
 }
@@ -47,7 +54,7 @@ if(vCoat>.5){
     diffuseColor.rgb=diffuseColor.rgb*.64+vec3(.012,.028,.045)+vec3(.07,.12,.16)*rim*rim;
   }else if(vCoat>2.5 && totalEmissiveRadiance.r<.15){
     float led=.38+.62*step(.09,fract(abs(vLampX)*24.));
-    totalEmissiveRadiance+=led*(vCoat==3.?vec3(.5,.65,.82):vec3(.38,.006,.008));
+    totalEmissiveRadiance+=led*(vCoat==3.?vec3(.5,.65,.82):vec3(.38,.006,.008)+fleetBrake*vec3(1.4,.04,.025));
   }
 }else{
   roughnessFactor=.57;
