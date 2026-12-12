@@ -1,6 +1,9 @@
 // 신림역 타임스트림 (옛 포도몰), 신림로 330.
 // OSM way 468665993 (OpenStreetMap contributors, ODbL 1.0), 15층, 66m.
-// 게임에 이미 있는 외곽선을 따르고 외장 재료와 패널 간격은 근사한다.
+// 전경 https://blog.naver.com/kkaarraa/223133539159
+// 야간 조명 https://blog.naver.com/jaeyeong_1000/223312303463
+// 입구 https://blog.naver.com/dalbodeure_bydanmi/222580302263
+// 게임의 기존 외곽선에 맞춰 사진 속 유리 곡면과 대각 루버를 근사한다.
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,46 +19,61 @@ const ox = (lon-o.lon)*o.kx, oz = (o.lat-lat)*o.kz;
 const target = buildings.find(b => Math.abs(b.h-66.1)<.1 && b.pts.every((v,i) => Math.abs(v-(i%2?oz:ox))<32));
 if (!target) throw new Error('Times Stream footprint changed');
 const p = target.pts, doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene();
-const silver='#c0bcb0', bronze='#ab926b', graphite='#202937';
+const silver='#dfdcd2', mullion='#34434d';
+let along=0;
 const buckets = [[], []];
 for (let i=0; i<p.length; i+=2) {
   const j = (i+2)%p.length, x = p[i]-ox, z = p[i+1]-oz;
   const dx = p[j]-p[i], dz = p[j+1]-p[i+1], w = Math.hypot(dx,dz);
   if (w<1) continue;
   const u=dx/w, v=dz/w;
-  const rect = (l,r,b,t,d,hex,lit=0) => {
+  const rect = (l,r,b,t,d,hex,lit=0,rise=0) => {
     const pt = (a,y) => [x+u*a+v*d,y,z+v*a-u*d];
-    buckets[lit].push([[pt(l,b),pt(l,t),pt(r,t),pt(r,b)], [v,0,-u], new Color(hex).toArray()]);
+    buckets[lit].push([[pt(l,b),pt(l,t),pt(r,t+rise),pt(r,b+rise)], [v,0,-u], new Color(hex).toArray()]);
   };
   // 서북측 교차로를 감싸는 곡면. 저층 상가와 북측 옥상 명판의 공간을 남긴다.
-  const arc=i>=26;
-  const n=Math.ceil(w/1.75), pitch=w/n;
-  rect(-.04,w+.04,4.65,62.3,.12,arc?silver:'#a6a39d');
+  if (i<26) {
+    rect(-.04,w+.04,4.65,62.3,.12,'#a6a39d');
+    for(let f=1;f<13;f++) rect(0,w,5+f*4.38,5.09+f*4.38,.16,'#777675');
+    continue;
+  }
+
+  // 중간 유리면은 가는 격자, 양옆은 층마다 엇갈리는 흰색 패널.
+  const curve=i>=32 && i<=42, fin=i===32 || i===34;
+  const n=Math.ceil(w/(curve?1.22:2.5)), pitch=w/n;
+  const base=4.65, stride=4.43, top=base+13*stride;
+  rect(-.05,w+.05,base,top,.12,curve?'#7395a5':'#4c7b86');
+  for(let a=0;a<n;a++) {
+    const l=a*pitch;
+    rect(l,l+.067,base,top,.16,mullion);
+    if(!curve) rect(l+.07,l+.22,base,top,.18,silver);
+  }
   for(let f=0;f<13;f++) {
-    const y=5+f*4.38;
-    rect(0,w,y,y+.09,.16,'#777675');
-    if (arc && (f<3 || f===8 || f===12)) {
-      rect(0,w,y+.1,y+4.32,.18,graphite);
+    const y=base+f*stride;
+    rect(-.04,w+.04,y,y+(curve ? .16 : .36),.2,curve?mullion:silver);
+    if (!curve) {
       for(let a=0;a<n;a++) {
-        const l=a*pitch, r=l+pitch;
-        rect(l+.065,r-.065,y+.35,y+3.55,.21,['#334757','#41596a','#344b5c'][(a+i+f)%3]);
-        rect(l+.065,r-.065,y+3.63,y+4.16,.21,'#536170');
-        rect(l,l+.055,y+.1,y+4.32,.24,'#c0bdb4');
-        if(f<3) rect(l+.12,r-.12,y+3.39,y+3.47,.26,'#f6d6a2',1);
+        const l=a*pitch;
+        if((a+i+f)%3===0) rect(l+.21,l+pitch*.62,y+.33,y+stride,.19,silver);
+        if((a*7+f+i)%5===0) rect(l+pitch*.65,l+pitch-.04,y+.37,y+stride,.18,'#254857');
+      }
+    } else if(f<12) {
+      // 누적 호 길이로 이웃 패널의 대각선을 이어 준다.
+      const phase=-along/6.05;
+      const y0=y+stride*(phase-Math.floor(phase));
+      const rise=-stride*w/6.05;
+      for(let slat=0;slat<4;slat++) {
+        const y1=y0+slat*.37;
+        if(y1+rise<base || y1+.18>top) continue;
+        rect(-.06,w+.06,y1,y1+.15,.32,slat===3?'#e8edf3':'#405263',+(slat===3),rise);
       }
     }
   }
-  if(!arc) continue;
-  for(let a=0;a<n;a++) {
-    const l=a*pitch;
-    for(const [bottom,top] of [[18.25,40],[44.55,57.5]]) {
-      rect(l,l+.07,bottom,top,.19,'#807b72');
-      rect(l+.07,l+.16,bottom,top,.23,'#e4ded4');
-    }
-  }
-  for(const y of [4.65,18.1,40,44.38,57.52,61.98]) {
-    rect(-.04,w+.04,y,y+.35,.27,bronze);
-    rect(-.04,w+.04,y,y+.09,.31,'#efc085',+(y===4.65||y===61.98));
+  if(curve) along+=w;
+  if(fin||i===42) rect(.02,.34,base,top,.35,silver);
+  if(i===26||i===28||i===46||i===48) {
+    rect(0,w,base,base+.66,.33,silver);
+    rect(0,w,base,base+.09,.36,'#f3d8ad',1);
   }
 }
 for(const [lit,faces] of buckets.entries()) {
@@ -67,10 +85,10 @@ for(const [lit,faces] of buckets.entries()) {
   }
   const attr=(array,type='VEC3')=>doc.createAccessor().setBuffer(buffer).setType(type).setArray(array);
   const mat=doc.createMaterial().setRoughnessFactor(.48).setMetallicFactor(.14);
-  if(lit) mat.setEmissiveFactor([.65,.48,.31]);
+  if(lit) mat.setEmissiveFactor([.55,.58,.62]);
   const prim=doc.createPrimitive().setMaterial(mat).setIndices(attr(new Uint16Array(idx),'SCALAR'));
   for(const [k,a] of Object.entries({POSITION:pos,NORMAL:norm,COLOR_0:color}))prim.setAttribute(k,attr(new Float32Array(a)));
-  scene.addChild(doc.createNode(lit?'TimesStream_window_glow':'TimesStream_panel').setMesh(doc.createMesh().addPrimitive(prim)));
+  scene.addChild(doc.createNode(lit?'TimesStream_strip_glow':'TimesStream_panel').setMesh(doc.createMesh().addPrimitive(prim)));
 }
 const tmp=mkdtempSync(join(tmpdir(),'timestream-'));
 try {
