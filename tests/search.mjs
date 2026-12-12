@@ -133,6 +133,8 @@ const {
       bridges: [],
       map: {
         pool: [
+          { n: '서울역', s: '', c: 'l', x: -584, z: 1178 },
+          { n: '왕십리역', s: '', c: 's', x: 5268, z: 555 },
           { n: '강남역', s: '2호선', c: 's', x: 4377, z: 7611 },
           { n: '광화문', s: '종로구', c: 'l', x: -97, z: -654 },
         ],
@@ -223,6 +225,14 @@ const {
       mgr.openModal(); geo(f); rt.onclick({ target: gBtn }); await tick();
       assert.equal(teleports.length, n0 + 1, 'no teleport on GPS failure'); assert.equal(toasts.at(-1), msg); assert.equal(mgr.open, true, 'window stays open on failure');
     }
+    for (const [name, x, z, facing] of [['서울역', -496, 1213, 1], ['왕십리역', 5244, 580, -1]]) {
+      await mgr.teleportByInput(name);
+      assert.deepEqual([st.pos.x, st.pos.z], [x, z]);
+      assert.equal(Math.sign(Math.sin(st.camYaw)), facing);
+    }
+    st.mode = 'fly';
+    await mgr.teleportByInput('서울역');
+    assert.deepEqual([st.pos.x, st.pos.z], [-584, 1178]);
     console.log('[PASS] Go to my location: inside Korea teleports without saving, outside/denied/timeout/unavailable toast');
   } finally {
     globalThis.document = origDoc;

@@ -67,7 +67,17 @@ export function createSearchManager({ manifest, st, teleport, onToast, bridges, 
   const go = async (i, src, ns) => {
     set(0); const [a, o] = ll(i[3], i[4]);
     ns || stg([[...i.slice(0, 5), '최근'], ...stg().filter(r => r[0] !== i[0])].slice(0, 6));
-    await teleport(i[3], i[4], i[0], a, o);
+    // 역 중심 대신 광장에서 정면을 보게 한다. 원래 검색 좌표와 최근 기록, 외부 지도 링크는 보존한다.
+    let [, , , x, z] = i;
+    if ((!src || src === 'offline') && i[2] !== 'e' && i[2] !== 'o' && st.mode !== 'fly') {
+      const view = i[0] === '서울역' && Math.hypot(x + 584, z - 1178) < 2 ? [-496, 1213, 1.56]
+        : /^왕십리역?$/.test(i[0]) && Math.hypot(x - 5300, z - 560) < 80 ? [5244, 580, -1.41] : null;
+      if (view) {
+        [x, z, st.camYaw] = view;
+        st.camPitch = .04; st.yaw = st.camYaw - Math.PI;
+      }
+    }
+    await teleport(x, z, i[0], a, o);
     return { ok: true, lat: a, lon: o, label: i[0], source: src };
   };
   // 영어로 찾기 ("Gyeongbokgung"): 이름을 en.json 번역이나 로마자로 바꿔 한 번만 기억해 두고 비교한다. 번역기(public/i18n/i18n.js)가 없으면 한 번 불러온다
