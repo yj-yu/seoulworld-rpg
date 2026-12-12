@@ -84,6 +84,15 @@ const clearFascia = placeBusStops({ ...base, isBlocked: fasciaObstacle }).find(p
 assert.ok(clearFascia && !footprint(clearFascia).some(([x, z]) => fasciaObstacle(x, z)), 'front overhang clears obstacle');
 console.log(`[PASS] R03 bus stops synthetic: ${got.length} shelters, 차도 침범 0건, 교차로 컷 회피, 가로등 이격`);
 
+// A nearby parallel road can have a cut sidewalk. The next aligned road must be tried.
+{
+  const close = { c: 2, w: 4, pts: [[-100, 0], [100, 0]], sidewalkRuns: [[[80, 0], [100, 0]]] };
+  const next = { c: 2, w: 4, pts: [[-100, 5], [100, 5]], sidewalkRuns: [[[-100, 5], [100, 5]]] };
+  const result = placeBusStops({ ...base, roads: [close, next], anchors: [{ name: 'parallel', x: 0, z: 0, tx: 1, tz: 0 }], heightAt: () => 0 });
+  assert.equal(result.length, 1, 'tries another aligned road when nearest sidewalk is cut');
+  assert.ok(result[0].z > 7, 'prefers the usable right-hand sidewalk');
+}
+
 // 렌더 모듈: Draw Call 2(쉘터 + 광원 풀), TOD, dispose 1회
 {
   const scene = new Scene();

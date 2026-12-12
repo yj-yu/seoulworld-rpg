@@ -72,7 +72,7 @@ export function* placeBusStopsSteps({ anchors, roads, cx, cz, R, heightAt, cover
   arterials.forEach((r, ri) => { for (let i = 1; i < r.pts.length; i++) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i]; for (let gi = Mfloor(Mmin(ax, bx) / AC); gi <= Mfloor(Mmax(ax, bx) / AC); gi++) for (let gj = Mfloor(Mmin(az, bz) / AC); gj <= Mfloor(Mmax(az, bz) / AC); gj++) { const k = key(gi, gj), b = AG.get(k), v = ri * 65536 + i; if (b) b.push(v); else AG.set(k, [v]); } } });
   for (const a of localAnchors) {
     yield;
-    let road = null, best = Infinity, fx = 0, fz = 0, ux = 0, uz = 0;
+    const matches = [];
     const segs = new Set();
     for (let gi = Mfloor((a.x - 48) / AC); gi <= Mfloor((a.x + 48) / AC); gi++) for (let gj = Mfloor((a.z - 48) / AC); gj <= Mfloor((a.z + 48) / AC); gj++) for (const v of AG.get(key(gi, gj)) || []) segs.add(v);
     const sl = [...segs].sort((p, q) => p - q), near48 = new Set();
@@ -82,21 +82,24 @@ export function* placeBusStopsSteps({ anchors, roads, cx, cz, R, heightAt, cover
     }
     for (const v of sl) { const r = arterials[v >> 16], i = v & 65535; {
       const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], [d, L2, dx, dz] = segD(a.x, a.z, { ax, az, bx, bz });
-      if (L2 < 1 || d > Mmax(6, r.w * 0.4) || d >= best) continue;
+      if (L2 < 1 || d > Mmax(6, r.w * 0.4)) continue;
       const L = Msqrt(L2), dot = (dx * a.tx + dz * a.tz) / L;
       if (Mabs(dot) < 0.85) continue;
       const t = Mmax(0, Mmin(1, ((a.x - ax) * dx + (a.z - az) * dz) / L2));
-      best = d; road = r; fx = ax + dx * t; fz = az + dz * t; ux = dx / L * Msign(dot); uz = dz / L * Msign(dot);
+      matches.push({ road: r, d, fx: ax + dx * t, fz: az + dz * t, tx0: dx / L * Msign(dot), tz0: dz / L * Msign(dot) });
     } }
-    if (!road) continue;
+    if (!matches.length) continue;
+    matches.sort((p, q) => p.d - q.d);
     const cands = arterials.filter((r, ri) => near48.has(ri));
-    const off = road.w / 2 + CURB_GAP + SHELTER_DEPTH / 2, tx0 = ux, tz0 = uz;
     let done = false;
-    for (const side of [1, -1]) for (const ds of SLIDE) {
+    // Try the next aligned segment if the closest one has no usable sidewalk.
+    for (const side of [1, -1]) for (const { road, fx, fz, tx0, tz0 } of matches) for (const ds of SLIDE) {
       if (done) break;
       yield;
-      ux = tx0 * side; uz = tz0 * side;
+      const ux = tx0 * side, uz = tz0 * side;
+      const off = road.w / 2 + CURB_GAP + SHELTER_DEPTH / 2;
       const nx = -uz, nz = ux, x = fx + ux * ds + nx * off, z = fz + uz * ds + nz * off;
+      if (Mhypot(x - a.x, z - a.z) >= 56) continue;
       let why;
       for (const [u, v] of FOOTPRINT) {
         const sx = x + ux * u + nx * v, sz = z + uz * u + nz * v;
