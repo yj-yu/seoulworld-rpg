@@ -169,3 +169,20 @@ body.mb-land #seoul-metro-modal .sm-svg-wrap svg { max-height: 100% !important; 
 /* 속도 글자: 밝은 하늘 위에서 18px 그림자와 회색 km/h가 번져 보였다 (반포 비행 화면, 2026-12-12). 아래 위치 줄과 같은 어두운 판 위에 또렷하게 */
 html body.mb-touch #speed { padding: 0 6px; border-radius: 10px; background: rgba(8, 12, 20, .55); line-height: 34px; text-shadow: none; }
 body.mb-touch #speed small { color: #d6dde8; }
+
+/* 양쪽 조작부 사이가 좁은 가로 화면에서는 첫 안내를 위치판 아래 알림 칸에 둔다. */
+@media (max-width: 800px) {
+  body.mb-land #ui-coach.open {
+    box-sizing: border-box;
+    top: calc(58px + var(--mb-t)); bottom: auto; left: calc(12px + var(--mb-l)); transform: none;
+    width: min(400px, calc(100vw - 134px - var(--mb-l) - var(--mb-r)));
+  }
+  body.mb-land:has(#speed[style*="block"]) #ui-coach.open { top: calc(82px + var(--mb-t)); }
+  body.mb-land:has(#hud.xp) #ui-coach.open { top: calc(104px + var(--mb-t)); }
+  body.mb-land:has(#god-wake, #god-q, #toast[style*="opacity: 1"]) #ui-coach,
+  body.mb-land:has(#ui-coach.open) :is(.nw-here, .gov-chip) { visibility: hidden !important; }
+  body.mb-land #npc-prompt {
+    box-sizing: border-box; max-width: calc(100vw - 300px - var(--mb-l) - var(--mb-r));
+    padding-inline: 10px; overflow: hidden; text-overflow: ellipsis;
+  }
+}
