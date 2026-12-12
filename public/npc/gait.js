@@ -59,3 +59,38 @@ if(aFade.z>0.){
 }
 objectNormal=normalize(vec3(dot(_r0.xyz`);
 }
+
+// Estimated pauses, in real seconds. One cue per rest, then a quiet gap.
+// Only choose when a pause begins, so a changing queue or clock cannot
+// restart a gesture every frame. Never extend a wait to finish a pose.
+export function idleCue(a, dt, busy, wet, hour) {
+  if (busy || a.xg || a.sit || !(a.wt > 0)) {
+    a.restIn = 0;
+    return 'none';
+  }
+  if (a.restIn > 0) {
+    a.restIn -= dt;
+    return a.restIn > a.cueEnd ? a.gesture : 'none';
+  }
+  const first = !a.restSeed;
+  const n = a.restSeed = (Math.imul(a.restSeed || a.hs0, 1664525) + 1013904223) >>> 0;
+  const r = n >>> 16;
+  if (first && a.wt > 99) {
+    a.restIn = .4 + r % 47 * .1;
+    return 'none';
+  }
+  a.restIn = 9 + r % 11;
+  if (a.wt < 2.5) return 'none';
+  let k;
+  if (wet) k = r % 2 ? 'sleeve' : 'look';
+  else if (a.activity === 'exercise_run' || a.activity === 'hike') k = r % 2 ? 'breathe' : 'stretch';
+  else if (a.npc?.age < 13) k = r % 2 ? 'bounce' : 'look';
+  else if (a.wt >= 5.3 && (a.ph || (a._rd === 10 || a._rd === 6) && r % 3 === 0)) k = 'phone';
+  else if (a.activity === 'commute_transit' || a._rd) k = 'watch';
+  else if (a.activity === 'park_leisure' && hour >= 11 && hour < 16) k = 'shade';
+  else k = ['neck', 'look', 'hips', 'scratch', 'sleeve'][r % 5];
+  if (k === a.lastCue) k = k === 'look' ? 'breathe' : 'look';
+  a.lastCue = k;
+  a.cueEnd = a.restIn - (k === 'phone' ? 5.2 : 4);
+  return k;
+}

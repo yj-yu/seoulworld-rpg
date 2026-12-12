@@ -50,7 +50,7 @@ const rows = [[0, 7, 'home_rest'], [7, 12, 'work_focus'], [12, 13, 'errand_shop'
 assert.equal(planOutings(rows, 1, 1, 25)[2][2], 'lunch_local');
 const peer = { npc: { age: 35, uuid: 'peer' }, x: 10, z: 12 };
 const will = await createWill({ n: { uuid: 'me' }, g: {}, active: () => [peer] });
-const context = { b: [13, 14, 'social_chat'], h: 13.2, tx: 10, tz: 10 }, state = { p: { x: 0, z: 0 } };
+const context = { b: [13, 14, 'social_chat'], h: 13.2, tx: 10, tz: 10 }, state = { won: 30000, p: { x: 0, z: 0 } };
 assert.equal(will.choose(context, state).do.talk, peer);
 will.talked('peer');
 assert.ok(!will.choose(context, state).do.talk);

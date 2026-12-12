@@ -57,14 +57,36 @@ export function createMotion(THREE, opt = {}) {
   }
   const both = a => [a, a];
   // 가만히 서 있을 때 가끔 하는 잔동작: 이름: [길이 초, 포즈(u 진행 0~1, t 시간, s 좌우 +-1)]
+  const swipe = t => {
+    const x = t < 2.5 ? t - 1.55 : t - 3.05;
+    return sm(x / .21) * sm((.53 - x) / .32);
+  };
   const FIDS = {
+    phone: [5.2, (u, t) => {
+      const scroll = swipe(t), read = sm((t - .3) * 2) * sm((4.9 - t) * 2);
+      return { a: [[.02, .83, 1.84, .44, .64], [.01, .62 + scroll * .08, 1.9, .28 + scroll * .31, 1.01]],
+        hd: [.38 * read - scroll * .045, .08, -.035], to: [.1, .035, 0] };
+    }],
+    shade: [3.1, (u, t, s) => {
+      const turn = s * .28 * Ms(PI * 2 * u);
+      return { a: [[.4, 2.58, 2.4, 2.95, 3.1], null], hd: [-.21, turn, -.06], to: [-.04, .6 * turn, 0] };
+    }],
+    sleeve: [2.6, (u, t) => {
+      const pull = .5 - .5 * Mc(10 * t);
+      return { a: [[.06, .57, 1.65, -.12, .68], [.08, .63 + .19 * pull, 1.8, .12, 1.82 - .35 * pull]],
+        hd: [.48, .19, .09], to: [.08, .12, 0] };
+    }],
+    breathe: [3.5, u => {
+      const lift = Ms(PI * u) ** 2;
+      return { a: both([.15 * lift, -.16 * lift, .1]), to: [-.12 * lift, 0, 0], hd: [-.23 * lift, 0, 0] };
+    }],
     watch: [2.6, (u, t) => ({ a: [[.25, .65, 1.9, .3, 1.3, .1], null], hd: [.45, .3, 0], to: [.06, .08, 0] })],
     scratch: [2.3, (u, t) => ({ a: [null, [1.7, .45, 2.4, 1.6, 1.1 + Ms(t * 17) * .25]], hd: [.12, 0, -.14] })],
     stretch: [2.8, (u, t) => ({ a: both([2.75, .15, .12]), to: [-.12, 0, 0], hd: [-.32, 0, 0] })],
     look: [3.2, (u, t, s) => ({ to: [0, .3 * s, 0], hd: [-.04, .65 * s * sm(u * 3), 0] })],
     neck: [2.6, u => ({ hd: [.06, 0, Ms(u * PI * 2) * .34] })],
     rub: [2.2, (u, t) => ({ a: [[.05, .35 + Ms(t * 15) * .05, 1.9, .1, 1.2], [.05, .35 - Ms(t * 15) * .05, 1.9, .1, 1.2]], hd: [.22, 0, 0] })],
-    hips: [2.8, () => ({ a: both([.5, -.15, 1.6, -.4, 1, 1.4]), to: [-.04, 0, .04] })],
+    hips: [2.8, () => ({ a: both([.58, -.15, 1.6, -.4, 1, 1.4]), to: [-.04, 0, .04] })],
     bounce: [1.9, (u, t) => { const b = .5 - .5 * Mc(t * 9); return { F: [.09 * b, .09 * b], K: [.2 * b, .2 * b], dy: -.04 * b, a: both([.08, .05 * b, .1]) }; }],
     shrug: [1.6, u => { const b = Ms(PI * Mn(1, u * 1.6)); return { a: both([.3 * b, .2 * b, .9 * b, 0, .3]), hd: [-.05 * b, 0, .08 * b] }; }],
   };
@@ -80,7 +102,14 @@ export function createMotion(THREE, opt = {}) {
     const q = 1 - ph; return { a: both([.2 + .6 * q, .45 + 1.6 * ph, .35 + .2 * q]), to: [.08 * ph - .04, 0, 0], hd: [-.12, 0, 0], F: [.2 + .65 * q, .2 + .65 * q], K: [.25 + 1.05 * q, .25 + 1.05 * q] };
   }
   const startJump = (spd, v) => { mo.lead ^= 1; mo.jv = v != null ? v : spd > 2.9 ? 1 : Mrnd() < .3 && mo.jv !== 2 ? 2 : 0; };
-  const startFid = (k, s) => { k ||= FIDK.filter(x => x !== mo.fid0)[Mf(Mrnd() * (FIDK.length - 1))]; mo.fid = { k, t: 0, s: s || (Mrnd() < .5 ? -1 : 1) }; mo.fid0 = k; };
+  const startFid = (k, s) => {
+    if (!k) {
+      const game = globalThis.__game;
+      const sun = !['night', 'sunset'].includes(game?.env?.tod) && !['rain', 'snow'].includes(game?.weather?.mode);
+      const pool = FIDK.filter(x => x !== mo.fid0 && (sun || x !== 'shade'));
+      k = pool[Mf(Mrnd() * pool.length)];
+    }
+    mo.fid = { k, t: 0, s: s || (Mrnd() < .5 ? -1 : 1) }; mo.fid0 = k; };
 
   // 헤엄 자세. 몸을 눕힌 뒤라 '앞으로 든 팔'(f)은 몸 기준 머리 위쪽이고, 몸통 숙임 축(Rt)은 그대로라 팔돌리기는 f 하나로 된다.
   // 키프레임 [진행, 값] 사이를 부드럽게 잇는다
@@ -134,6 +163,16 @@ export function createMotion(THREE, opt = {}) {
     return n > 1e-6;
   }
 
+  // Turn the hand toward a world-space target without assuming the wrist bind axes.
+  const aimHand = (wrist, tip, target, weight) => {
+    if (!tip) return;
+    wrist.getWorldPosition(_p1);
+    _d.subVectors(tip.getWorldPosition(_p2), _p1).normalize();
+    target.sub(_p1).normalize();
+    _ax.crossVectors(_d, target);
+    if (_ax.lengthSq() > 1e-6) rotW(wrist, _ax.normalize(), _d.angleTo(target) * weight);
+  };
+
   function overlay(ins, citizen) {
     const [aL, aR, fL, fR, uL, uR, lL, lR, to, hd, ftL, ftR, wL, wR] = ins.pb;
     for (const f of [ftL, ftR]) if (f) f.matrixAutoUpdate = true;
@@ -152,6 +191,7 @@ export function createMotion(THREE, opt = {}) {
       P.hd[0] += lean * .25;
       if (Ma(citizen.hdY || 0) > .01) P.hd[1] = citizen.hdY;
     } else ins.w.position.y = ins.wy + P.dy;
+    if (ins.phone) ins.phone.visible = false;
     if (!on && !ins.ankles && !citizen) return;
     // 발 뼈는 Root에 붙은 IK식이라 무릎을 굽혀도 안 따라온다: 덧입히기 전 정강이 기준 상대 행렬을 재 두었다가 다시 붙인다
     const feet = ins.feet ||= [[lL, ftL, ins.ankles?.[0]], [lR, ftR, ins.ankles?.[1]]].filter(([l, f]) => l && f);
@@ -174,6 +214,50 @@ export function createMotion(THREE, opt = {}) {
       _ax.crossVectors(_d, _tg); if (_ax.lengthSq() < 1e-4) _ax.crossVectors(_d, _Up);
       if (_ax.lengthSq() > 1e-6) rotW(l, _ax.normalize(), Mn(e, _d.angleTo(_tg)));
     });
+    if (mo.fid?.k === 'phone' && wL && mo.idleW > .05) {
+      const t = mo.fid.t, lift = sm(t * 4) * sm((FIDS.phone[0] - t) * 4) * mo.idleW;
+      if (lift > .01) {
+        const phone = ins.phone ||= makePhone(THREE, ins.w);
+        phone.visible = true;
+        ins.w.worldToLocal(wL.getWorldPosition(phone.position));
+        phone.position.x -= .045 * S[0];
+        phone.position.y += .075;
+        phone.position.z += .037;
+        phone.scale.setScalar(lift);
+        const stroke = swipe(t);
+        phone.rotation.set(.58 - stroke * .06, -.08, -.03);
+        const grip = sm((lift - .7) / .3);
+        aimHand(wL, wL.getObjectByName('Index3L'), phone.localToWorld(_tg.set(-.035, .05, .024)), grip);
+        aimHand(wR, wR?.getObjectByName('Index3R'), phone.localToWorld(_tg.set(.007, -.032 + stroke * .05, -.026)), grip);
+        // Curl the supporting hand around the back, leaving the other index free.
+        if (!ins.grip) {
+          ins.grip = [];
+          for (const side of ['L', 'R']) for (const name of ['Index', 'Middle', 'Ring', 'Pinky']) {
+            if (side === 'R' && name === 'Index') continue;
+            const joint = (side === 'L' ? wL : wR)?.getObjectByName(name + '2' + side);
+            if (joint?.children[0]) ins.grip.push([joint, joint.quaternion.clone(), side === 'L']);
+          }
+        }
+        for (const [joint, saved, holding] of ins.grip) {
+          saved.copy(joint.quaternion);
+          aimHand(joint, joint.children[0], phone.localToWorld(_tg.set(holding ? -.02 : -.1, -.05, holding ? .01 : -.05)), grip * .55);
+        }
+        const scroll = sm((t - 1.56) / .32) + sm((t - 3.06) / .32);
+        if (phone.userData.scroll !== scroll) {
+          const pos = phone.geometry.attributes.position;
+          for (let i = 0; i < 7; i++) for (let j = 0; j < 6; j++) {
+            const y = -.098 + (i + scroll) * .023 + (j === 1 || j >= 4 ? .012 : 0);
+            pos.setY(phone.userData.rows + i * 6 + j, Mn(.064, Mx(-.06, y)));
+          }
+          pos.needsUpdate = true;
+          phone.userData.scroll = scroll;
+        }
+      }
+    }
+    if (mo.fid?.k === 'sleeve' && wL && wR) {
+      const t = mo.fid.t, weight = sm(t / .45) * sm((FIDS.sleeve[0] - t) / .5) * mo.idleW;
+      aimHand(wR, wR.getObjectByName('Index3R'), wL.getWorldPosition(_tg).addScaledVector(_Up, .078), weight);
+    }
     // 다리는 체형마다 로컬 축이 달라 몸 기준 좌우축(월드)으로 돌린다: 허벅지는 앞으로, 정강이는 뒤로 접기
     [[uL, lL], [uR, lR]].forEach(([u, l], i) => { if (!u || !l || (!P.F[i] && !P.K[i])) return; rotW(u, _Rt, -P.F[i]); u.updateMatrixWorld(true); rotW(l, _Rt, P.K[i]); });
     // 오른발 뼈는 거울 행렬이라 decompose하면 뒤집힌다: 행렬을 그대로 넣는다
@@ -233,11 +317,19 @@ export function createMotion(THREE, opt = {}) {
     // 가만히 선 시간이 쌓이면 잔동작을 고르고, 움직이면 바로 풀어 준다
     const idle = grounded && !busy && !mo.moving && !mo.sitT && !mo.landT && !mo.hitT && !jumping && !falling;
     mo.still = idle ? mo.still + dt : 0;
-    if (fm === 'fidget' && (!mo.fid || mo.fid.k !== fa)) { startFid(fa, 1); mo.still = Mx(mo.still, 1); mo.idleW = 1; }
+    if (state.gesture !== mo.hint) {
+      mo.hint = state.gesture;
+      if (idle && Object.hasOwn(FIDS, mo.hint)) {
+        startFid(mo.hint);
+        mo.still = 1;
+        mo.idleW = 1;
+      }
+    }
+    if (fm === 'fidget' && Object.hasOwn(FIDS, fa) && (!mo.fid || mo.fid.k !== fa)) { startFid(fa, 1); mo.still = Mx(mo.still, 1); mo.idleW = 1; }
     mo.idleW = ease(mo.idleW, mo.still > .5 ? 1 : 0, dt * (idle ? 2.5 : 8));
     if (mo.idleW < .05) mo.fid = null;
     else if (mo.fid) { mo.fid.t += dt; if (mo.fid.t > FIDS[mo.fid.k][0]) mo.fid = fm === 'fidget' ? (mo.fid.t = 0, mo.fid) : null; }
-    else if (mo.idleW > .9 && (mo.fidN -= dt) <= 0) { startFid(); mo.fidN = 5 + Mrnd() * 8; }
+    else if (!mo.hint && mo.idleW > .9 && (mo.fidN -= dt) <= 0) { startFid(); mo.fidN = 5 + Mrnd() * 8; }
     if ((mo.lookN -= dt) <= 0) { mo.lookN = 2.2 + Mrnd() * 4; mo.look = Mrnd() < .35 ? [0, 0] : [(Mrnd() - .5) * 1.1, (Mrnd() - .5) * .22]; }
     const lk = mo.fid ? 0 : 1; for (let i = 0; i < 2; i++) mo.lookC[i] = ease(mo.lookC[i], mo.look[i] * lk, dt * 2.2);
     mo.sym = mo.idleW < .1 && mo.moveW < .02 && Ma(mo.turn) < .05 && ((mo.jumpW > .9 && mo.jv !== 1) || mo.landT > 0 || mo.sitW > .9) && mo.fallW < .05;
@@ -257,7 +349,8 @@ export function stepCitizenMotion(THREE, ins, dt, spd, clip, a) {
   const motion = ins.citizenMotion ||= createMotion(THREE);
   const state = ins.citizenState ||= { mode: 'walk', onGround: true };
   state.yaw = a.yaw;
-  const busy = !!clip || a.talkT > 0 || a.chat || a.grT > 0;
+  state.gesture = a.gesture;
+  const busy = a.gesture === 'none' || !!clip || a.talkT > 0 || a.chat || a.grT > 0;
   motion.step(dt, state, null, spd, busy);
   const run = a.gaitMode === 2 || (a.gaitMode == null && motion.mo.running);
   const moving = a.gaitMode == null ? motion.mo.moving : a.gaitMode > 0;
@@ -266,9 +359,39 @@ export function stepCitizenMotion(THREE, ins, dt, spd, clip, a) {
   const rate = !clip && moving ? clipRateOf(ins.p.body, spd / Mx(.4, scale), +run) : 1;
   const pq = ins.pq ||= ins.pb.map(b => b?.quaternion.clone());
   for (let i = 0; i < pq.length; i++) ins.pb[i]?.quaternion.copy(pq[i]);
+  restoreGrip(ins);
   switchClip(ins, key, rate);
   ins.mx.update(dt);
   for (const [bone, v] of ins.sh) bone.scale.copy(v);
   for (let i = 0; i < pq.length; i++) pq[i]?.copy(ins.pb[i].quaternion);
   motion.overlay(ins, a);
+}
+
+export function restoreGrip(ins) {
+  if (ins.phone?.visible && ins.grip) for (const [joint, saved] of ins.grip) joint.quaternion.copy(saved);
+}
+
+// One small opaque mesh, built only on first use. Screen faces the owner (-Z).
+function makePhone(T, parent) {
+  const g = new T.BoxGeometry(.074, .15, .009).toNonIndexed();
+  const p = Array.from(g.attributes.position.array), c = p.map((_, i) => [.018, .023, .035][i % 3]);
+  g.dispose();
+  const rect = (x, y, z, w, h, rgb) => {
+    for (const i of [0, 2, 1, 1, 2, 3]) {
+      p.push(x + (i & 1) * w, y + (i >> 1) * h, z);
+      c.push(...rgb);
+    }
+  };
+  rect(-.033, -.068, -.0046, .066, .136, [.04, .12, .19]);
+  const rows = p.length / 3;
+  for (let i = 0; i < 7; i++) rect(i % 2 ? -.028 : -.014, -.052, -.0048, .042, .012, i % 2 ? [.48, .64, .8] : [.31, .83, .61]);
+  rect(-.011, -.065, -.0048, .022, .002, [.8, .8, .8]);
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(c, 3));
+  const phone = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true }));
+  phone.name = 'handheld-phone';
+  phone.userData.rows = rows;
+  parent.add(phone);
+  return phone;
 }

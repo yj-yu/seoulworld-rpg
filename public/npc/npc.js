@@ -1,4 +1,4 @@
-import { stepGait, writeFade, blendPoses } from './gait.js';
+import { idleCue, stepGait, writeFade, blendPoses } from './gait.js';
 import { hypot as hy } from '../lib/hyp.js';
 // 시민(NPC) 관리자. Vite 번들 밖 모듈(lazy-entry의 extMod('npc')로 처음 쓸 때 받는다). 번들 함수와 three.js는 globalThis.__koopLib로 받고, CSS는 번들에 남는다.
 const { THREE, SEOUL_DONGS, assetUrl, segProj, mkEl, ldJ, svJ, n3, getSh, loadGlbGeometries, wanted, lifeText, FleetSpecs, T3 } = globalThis.__koopLib;
@@ -580,7 +580,9 @@ export function createNpcManager(
       for (let i = 0; i < ws.length; i++) if ((r -= ws[i]) < 0) return arKeys[i];
       return arKeys[arKeys.length - 1];
     };
-    if (hRd(tx0, tz0)) warmed = true;
+    // 저사양에서는 도로가 준비된 뒤에도 보행 길망을 여러 프레임에 나눠 만든다.
+    // 첫 길망을 기다리는 동안 최초 배치의 7 m 반경을 소진하지 않는다.
+    if (hRd(tx0, tz0) && (!low || allChains.length)) warmed = true;
     lastSig = roadSigAt(tx0, tz0); lastPX = px; lastPZ = pz; lastKey = key;
 
     if (!allChains.length) {
@@ -806,9 +808,11 @@ export function createNpcManager(
 
   // 일상 동작 (Utility AI): 꼭짓점마다 활동별 확률로 멈춰 가게를 들여다보거나 폰을 보고, 고개를 돌린다. 표: templates.json ib
   const idle = a => {
-    const b = !a.wt && T.ib[a.activity], r = Math.random();
+    const b = !a.xg && !a.wt && T.ib[a.activity], r = Math.random();
     if (b && r < b[1] * (a.zone === NT[4] ? .36 : .6)) {
-      a.wt = b[2] + r / b[1] * (b[3] - b[2]); a.ph = r < b[1] * .4; a.yaw += (a.hs0 & 1 ? 1 : -1) * (.9 + r * 2);
+      a.wt = b[2] + Math.random() * (b[3] - b[2]);
+      a.ph = a.wt >= 5.3 && r < b[1] * .25;
+      a.restYaw = a.yaw + (a.hs0 & 1 ? 1 : -1) * (.65 + r * 2);
       // 벤치에 앉기 (public/npc/npc-places.js seat): 쉬는 활동이면 근처 빈 벤치로 걸어가 앉는다
       if (a.st = pl?.seat(a) || pl?.door?.(a, effH())) { a.wt += 6 + r * 30; a.ph = 0; }
     }
@@ -1091,7 +1095,10 @@ export function createNpcManager(
       else if (spc) { lx = a.specX - a.x; lz = a.specZ - a.z; lk = 8; }
       else if (gr) { lx = a.grW.x - a.x; lz = a.grW.z - a.z; lk = 4.5; }
       else if (hl || tk) { lx = px - a.x; lz = pz - a.z; lk = 5; }
-      const idleMode = a.wv > 0 ? -3 : a.wt > 0 && a.sit ? -2 : a.wt > 0 && a.ph ? -1 : 0;
+      else if (a.restYaw != null && a.wt > 0 && !a.xg) { lx = sin(a.restYaw); lz = cos(a.restYaw); lk = 3; }
+      if (!(a.wt > 0)) { a.restYaw = null; a.ph = 0; }
+      a.gesture = idleCue(a, dt, mv || kr || nc || tk || gr || hl || spc || a.wv > 0, isR || wxm === 'snow', h);
+      const idleMode = a.wv > 0 ? -3 : a.wt > 0 && a.sit ? -2 : a.gesture === 'phone' ? -1 : 0;
       const phase = stepGait(a, mv ? hy(a.x - startX, a.z - startZ) : 0, dt, mv, idleMode);
       // 막혀서 제자리에서 허우적대면(5초에 1.2m도 못 감) 시야 밖에서만 다시 배치한다. 신호 대기와 A* 이동 중에는 길을 건너뛰지 않는다.
       if (mv && !a.st && !g && !rw) { if ((a._sk = (a._sk || 0) + dt) > 5) { a._su = d2(a.x, a.z, a._sx, a._sz) < 1.2 ? (a._su || 0) + a._sk : 0; a._sx = a.x; a._sz = a.z; a._sk = 0; } }
@@ -1129,6 +1136,7 @@ export function createNpcManager(
           if (abs(rr) < 2) { ht = cl(rr, -1.05, 1.05); a.chat = 1; if (g) { g._bd = a; g._bdT = simT + .25; } }
         } else if (mv && ((simT * .11 + (a.hs0 % 97) / 97) % 1) < .08) ht = (a.hs0 >>> 2) & 1 ? .65 : -.65;
       }
+      if (a.gesture === 'phone') ht = 0;
       a.hdY = (a.hdY || 0) + (ht - (a.hdY || 0)) * min(1, dt * 3.5);
       // 자세 q(aAnim.y 소수부): 게임용 추정. 60세부터 허리가 굽고, 오늘 부정 정서가 긍정보다 크거나 스트레스가 있으면 어깨와 고개가 처지고 걸음이 느려진다.
       // 기분 좋은 젊은 사람은 가슴을 펴고 조금 빨리 걷는다. 마음 모형이 늦게 오면 그때 한 번 다시 계산한다
@@ -1238,7 +1246,7 @@ export function createNpcManager(
     setNpcTemplates(T = tpl);
     import(/* @vite-ignore */ new URL('npc/npc-places.js', D.baseURI).href).then(m => m.create({ getJ, toX, toZ, scene, ar: T.ar, THREE, ok: (x, z) => { const q = { x, z }; return swOk(x, z) && !coll.push(q, .45); }, pg: () => manifest.playgrounds, wx: () => weather?.mode, bl: (x, z) => coll.byChunk?.get(floor(x / CS) + ',' + floor(z / CS)) })).then(x => { pl = x; lastKey = ''; }, e => console.warn('[places] off', e.message)); ui = tpl.ui;
     uxP = import(/* @vite-ignore */ new URL('npc/npc-ui.js', D.baseURI).href).then(m => ux = m.create({
-      S, T, ui, social, hvr, esc, cls, d2, f, H, el, fmtTpl, fmtClk, fmtA, HONORIFIC_REGISTERS, NemotronBridge, selectHonorificRegister,
+      S, T, coll, ui, social, hvr, esc, cls, d2, f, H, el, fmtTpl, fmtClk, fmtA, HONORIFIC_REGISTERS, NemotronBridge, selectHonorificRegister,
       hashString, addMem, mkO, isKid, npkTrait, spkTp, planAt, cl, rd, ldJ, svJ, mkEl, NID, NK, NT, KEY, getKey, getMem, saveMem, chatMap,
       pAff, actIds, findAg, findNpc, noOcc, occOf, todOf, effW, effH, destFor, swFor, setNav, track, closeDrawer, setOpen, bump,
       stepSocialNow, refreshActive, poolFor, toLL, toX, toZ, drawerEl, tickerEl, promptEl, bub, st, env, onToast, show, dia: () => curDia,

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import assert from 'node:assert/strict';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createMotion, PB, bindAnkles, switchClip, CLIP_V, clipRateOf } from '../public/avatar/avatar-motion.js';
+import { createMotion, PB, bindAnkles, switchClip, CLIP_V, clipRateOf, stepCitizenMotion, restoreGrip } from '../public/avatar/avatar-motion.js';
 
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const load = async f => { const b = fs.readFileSync(new URL('../public/avatar-assets/' + f, import.meta.url)); return new Promise((r, j) => new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', r, j)); };
@@ -23,6 +23,7 @@ for (const body of ['m', 'f']) {
   const st = { mode: 'walk', onGround: true, vy: 0, yaw: 2.3 };
   const frame = (dt, spd = 0) => {
     ins.pb.forEach((b, i) => b.quaternion.copy(pq[i]));
+    restoreGrip(ins);
     const { hold } = mot.step(dt, st, null, spd, false);
     switchClip(ins, hold ? 'idle' : mot.mo.running ? 'run' : mot.mo.moving ? 'walk' : 'idle');
     mx.update(dt); ins.pb.forEach((b, i) => pq[i].copy(b.quaternion)); mot.overlay(ins);
@@ -92,6 +93,34 @@ for (const body of ['m', 'f']) {
       assert.ok(foot.distanceTo(ankle) < 1e-5, 'ankle stays connected through crossfade');
     }
   }
+  // Exercise the real close-citizen path at street coordinates, including
+  // the phone's alignment with the hand, screen movement, and interruption.
+  Object.assign(ins, { mx, p: { body }, sh: [], sc0: 1 });
+  w.position.set(2341, 28, -1081);
+  const a = { gesture: 'phone', yaw: 2.3, gaitMode: 0 };
+  const step = frames => {
+    for (let j = 0; j < frames; j++) stepCitizenMotion(THREE, ins, 1 / 60, 0, undefined, a);
+  };
+  step(75);
+  const phone = ins.phone, v = new THREE.Vector3();
+  assert.ok(phone.visible && phone.parent === w && phone.userData.scroll === 0);
+  const local = bone => phone.worldToLocal(bone.getWorldPosition(v)).clone();
+  const tip = byN.get('Index3R'), start = local(tip);
+  const head = local(ins.pb[9]);
+  assert.ok(head.length() > .22 && head.length() < .5, 'screen at reading distance');
+  assert.ok(head.z < 0 && local(ins.pb[12]).length() < .13, 'screen faces reader and sits in reach');
+  const y0 = phone.geometry.attributes.position.getY(phone.userData.rows + 18);
+  step(31);
+  assert.ok(local(tip).y > start.y + .025, 'index scrolls up');
+  step(115);
+  assert.equal(phone.userData.scroll, 2);
+  assert.ok(phone.geometry.attributes.position.getY(phone.userData.rows + 18) > y0 + .04, 'screen follows swipes');
+  step(120);
+  assert.equal(phone.visible, false, 'phone put away after one look');
+  a.gesture = 'none'; step(3); a.gesture = 'phone'; step(50);
+  assert.ok(phone === ins.phone && phone.visible, 'reuse the phone');
+  a.gesture = 'none'; step(35);
+  assert.ok(!phone.visible && !ins.citizenMotion.mo.fid, 'interrupt for conversation or crossing');
   console.log(`avatar-motion ${body}: ok (${new Set(seen).size} kinds of fidget in 70 s: ${[...new Set(seen)].join(", ")})`);
 }
 
