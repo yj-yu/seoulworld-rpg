@@ -52,9 +52,15 @@ console.log('ok: stable DPR, burst filtering, overload, restoration, preset and 
 
 // Run the actual menu callback. No frame statistics or sorted percentile buffers are needed.
 const el = { addEventListener() {}, classList: { toggle() {} }, style: { setProperty() {} } };
-let poll;
+let poll, onNetworkChange;
+const network = {}, sky = { querySelectorAll: () => [] };
 Object.assign(globalThis, {
-  document: { body: el, getElementById: () => el }, window: { __fps: 20 },
+  document: { body: el, getElementById: id => id === 'net-btn' ? network : id === 'ui-sky' ? sky : el },
+  window: { __fps: 20 },
+  MutationObserver: class {
+    constructor(callback) { this.callback = callback; }
+    observe(target, options) { if (target === network && options.childList) onNetworkChange = this.callback; }
+  },
   addEventListener() {}, setInterval(fn, ms) { if (ms === 2000) poll ??= fn; },
 });
 const { createUi } = await import('../public/ui/menu.js');
@@ -75,3 +81,19 @@ assert.deepEqual(presets, []);
 poll(); poll();
 assert.deepEqual(presets, ['med']);
 console.log('ok: automatic mode only, no extra statistics sampling');
+
+// Joining a room must clear the solo override without changing the DPR or quality preset.
+let state = 'connecting';
+window.__game = { online: { status: () => ({ state }) } };
+env.pinnedTod = 'night';
+env.pinTod = id => { env.pinnedTod = id; };
+onNetworkChange();
+assert.equal(sky.hidden, true);
+assert.equal(env.pinnedTod, '');
+state = 'offline';
+onNetworkChange();
+assert.equal(sky.hidden, false);
+assert.equal(env.pinnedTod, '');
+assert.deepEqual(presets, ['med']);
+assert.deepEqual(gpu.changes, [1.5 * .85, 1.15]);
+console.log('ok: network transitions release the sky override and preserve display quality');
