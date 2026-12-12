@@ -1,4 +1,4 @@
-// node tests/indoor-dock.mjs (Playwright Chromium). Exercise real pointer capture and tap synthesis.
+// node scripts/indoor-dock-check.mjs (Playwright Chromium). Exercise real pointer capture and tap synthesis.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
