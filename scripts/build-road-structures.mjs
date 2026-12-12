@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeChunk, decodeTerrainTile, decodeTerrainOverview, terrainTileCoords, RFLAG_BRIDGE } from '../src/chunk-format.js';
 import { SEOUL_ORIGIN } from '../src/districts.js';
 import { stationUnderpassItems } from './lib/station-underpasses.mjs';
+import { nodeulFootbridge } from './nodeul-footbridge.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CH = path.join(ROOT, 'public/chunks');
@@ -510,6 +511,7 @@ for (const b of tbs) {
 }
 // underpasses under rail station houses on piloti (estimated, not in the Overture input): last, as scripts/add-station-underpasses.mjs appends them
 for (const it of stationUnderpassItems(ht)) items.push(it);
+nodeulFootbridge(items, ht);
 const named = items.map((it, i) => [i, Buffer.from(it.nm || '')]).filter(([, b]) => b.length && b.length < 256);
 let bytes = 8;
 for (const it of items) bytes += 4 + it.P.length * 10;

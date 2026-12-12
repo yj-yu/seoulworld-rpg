@@ -16,7 +16,7 @@ const onPart = (x, z, P) => {
 };
 const polyD = (x, z, P) => { let d = 1e9; for (let i = 1; i < P.length; i++) d = min(d, segD(x, z, P[i - 1], P[i])); return d; };
 
-let box, ht, TB, curW = [], curIn = () => 0, curV = null;
+let box, ht, TB, han, curW = [], curIn = () => 0, curV = null;
 // 교각 거부 목록(scripts/build-pier-veto.mjs): 기둥 자리가 이웃 청크에만 있는 지상 차도 위인 상판 꼭짓점. 워커는 자기 청크 도로만 알아서 따로 굽는다
 // 램프 끝 높이 상한(scripts/build-deck-ends.mjs): 워커 sk 키(4 m 칸) -> 높이. 땅 끝에서 다리 줄기를 따라 잰 거리 x 기울기라 램프가 한 조각 안에서 급히 솟지 않는다
 const DECK = await fetch(new URL('../data/deck-ends.json', import.meta.url)).then(r => r.ok ? r.json() : {})
@@ -24,7 +24,7 @@ const DECK = await fetch(new URL('../data/deck-ends.json', import.meta.url)).the
 const VETO = await fetch(new URL('../data/pier-veto.json', import.meta.url)).then(r => r.ok ? r.json() : {}).catch(() => ({}));
 // I: 워커 init 자료(structs, tables), box, ht: 워커 전역 함수(지연 모듈이라 순환 import 대신 init 때 받는다)
 export function mk(I, b, h) {
-  box = b; ht = h; TB = I.tables;
+  box = b; ht = h; TB = I.tables; han = I.hanBridges || [];
   const dv = new DataView(I.structs), items = [];
   for (let k = 0, n = dv.getUint32(4, true), o = 8; k < n; k++) {
     const t = dv.getUint8(o), w = dv.getUint8(o + 1) / 10, m = dv.getUint16(o + 2, true), P = [], Y = [];
@@ -300,7 +300,11 @@ function build(items, ch, [B, ways]) {
       const L = plen(Q), n = max(1, ceil((L - 1.6) / 24));
       for (let k = 0; k <= n; k++) {
         const [x, z, y, ux, uz] = along(Q, H, .8 + (L - 1.6) * k / n), g = ht(x, z);
-        if (y - g < 2.5 || onGround(x, z, .8)) continue;
+        // 한강 교량의 도로는 청크 ways에서 빠진다. 교량 폭에 기둥과 코핑의 반경까지 더한다.
+        if (y - g < 2.5 || onGround(x, z, .8) || han.some(b => {
+          const dx = x - b.x1, dz = z - b.z1, s = dx * b.ux + dz * b.uz;
+          return s >= b.sA && s <= b.sB && abs(dz * b.ux - dx * b.uz) < b.w * .5 + hw + .8;
+        })) continue;
         box(B, x, y - 1.45, z, .8, .45, w, steel, ux, uz, -1);
         for (const o of w >= 3.4 ? [-hw + .4, hw - .4] : [0]) box(B, x - uz * o, g - .3, z + ux * o, .55, y - 1.15 - g, .55, steel, ux, uz, -1);
       }
