@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { DoubleSide, Raycaster, Scene, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../public/lib/meshopt_decoder.js';
-import { ChunkCollider } from '../src/streamer.js';
+import { decodeTerrainOverview, decodeTerrainTile } from '../src/chunk-format.js';
+import { ChunkCollider, sampleTri } from '../src/streamer.js';
 import { SEOUL_ORIGIN as origin } from '../src/districts.js';
 import { createRealChunkReader } from './helpers/real-chunks.mjs';
 import '../scripts/lib/world-static.mjs';
@@ -61,10 +62,40 @@ try {
       assert.ok(!coll.hits(p, radius + .25), kind + ' at ' + [p.x, p.z]);
     }
   }
-  const load = await createRealChunkReader();
+  // 지상 충돌체가 없는 북동쪽 고가도로는 실제 DEM 상판 높이에서 차량 위 공간을 검사한다.
+  const file = name => {
+    const b = fs.readFileSync('public/chunks/' + name + '.bin');
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  };
+  const overview = decodeTerrainOverview(file('terrain_overview'));
+  const load = await createRealChunkReader({ init: { overview }, variant: 'yongsan' });
+  const t = decodeTerrainTile(file('height_-2_4'));
+  const base = sampleTri(t.heights, t.n, t.n, t.x0, t.z0, t.cell, x, z, t.cover);
+  const up = new Raycaster(new Vector3(), new Vector3(0, 1, 0), 0, 3);
+  const ahead = new Raycaster();
+  let ramp = 0;
+
   for (const tx of [-3, -2]) for (const tz of [7, 8]) {
-    const chunk = load(tx, tz);
-    for (const { pts, w } of chunk.roads) {
+    const tile = (i, j) => file('height_' + (Math.floor(tx / 2) + i) + '_' + (Math.floor(tz / 2) + j));
+    const a = tx & 1 ? 1 : -1, b = tz & 1 ? 1 : -1;
+    const chunk = load(tx, tz, { demBuf: tile(0, 0), extraDemBufs: [tile(a, 0), tile(0, b), tile(a, b)] });
+    for (const { pts, w, ys, bridge } of chunk.roads) {
+      if (bridge && ys) for (let i = 0; i < pts.length; i++) {
+        const [px, pz] = pts[i], u = (px - x) * c - (pz - z) * s, v = (px - x) * s + (pz - z) * c;
+        if (u < 70 || u > 135 || v < -62 || v > 55) continue;
+        up.ray.origin.set(px, ys[i] - base, pz);
+        assert.equal(up.intersectObject(scene, true).length, 0, 'station slab above ramp ' + [u, v]);
+        // 수직 광선 사이의 기둥도 놓치지 않게 운전자 눈높이에서 다음 표본까지 쏜다.
+        if (i + 1 < pts.length) {
+          ahead.ray.origin.copy(up.ray.origin);
+          ahead.ray.origin.y += 1.3;
+          ahead.ray.direction.set(pts[i + 1][0] - px, ys[i + 1] - ys[i], pts[i + 1][1] - pz);
+          ahead.far = ahead.ray.direction.length();
+          ahead.ray.direction.normalize();
+          assert.equal(ahead.intersectObject(scene, true).length, 0, 'pier on ramp ' + [u, v]);
+        }
+        ramp++;
+      }
       for (let i = 1; i < pts.length; i++) {
         const [a, b] = pts[i - 1];
         check(a, b, pts[i][0] - a, pts[i][1] - b, w / 2, 'road');
@@ -78,6 +109,6 @@ try {
       buildings++;
     }
   }
-  assert.ok(roads && buildings);
-  console.log('[PASS] Yongsan Station', { exits: exits.length, roads, buildings });
+  assert.ok(roads && buildings && ramp > 30);
+  console.log('[PASS] Yongsan Station', { exits: exits.length, roads, buildings, ramp });
 } finally { lm.dispose(); }
