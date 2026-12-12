@@ -11,7 +11,7 @@ const over = (a, b) => { const r = a.getBoundingClientRect(), q = b.getBoundingC
 export function indoorUi({ D = document, cls, id, active, isBusy = () => false, toast, noOut }) {
   if (!D.getElementById('indoor-ui-css')) {
     const css = D.createElement('style'); css.id = 'indoor-ui-css';
-    css.textContent = ['hm-in', 'ci-inside'].map(c => OUT_IDS.map(i => `body.${c} #${i}`).join(',') + `,body.${c} .mb-ext`).join(',') + `{display:none!important}
+    css.textContent = ['hm-in', 'ci-inside'].map(c => OUT_IDS.map(i => `body.${c} #${i}`).join(',') + `,body.${c} #mb-ctx .mb-ext.mb-cap,body.${c} #npc-life .th,body.${c} .mb-ext`).join(',') + `{display:none!important}
 .in-ui{position:fixed;left:12px;bottom:12px;display:none;gap:6px;align-items:center;z-index:39;padding:6px;border-radius:14px;background:#111827d0;backdrop-filter:blur(8px);color:#fff;font:600 13px system-ui;max-width:calc(100vw - 24px)}
 .in-ui b{padding:0 8px;font-weight:600;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}.in-ui button{border:0;border-radius:10px;padding:8px 11px;background:#ffffff18;color:#fff;font:600 13px system-ui;cursor:pointer;white-space:nowrap}.in-ui button:hover{background:#ffffff30}.in-ui button.x{background:#2563eb}
 body.hm-in #hm-ui,body.ci-inside #ci-ui{display:flex}`;
@@ -22,8 +22,8 @@ body.hm-in #hm-ui,body.ci-inside #ci-ui{display:flex}`;
   let btns = [];
   bar.addEventListener('click', e => { const b = e.target.closest('button[data-u]'); if (b) { e.stopPropagation(); btns[+b.dataset.u]?.[2](); } });
   addEventListener('keydown', e => {
-    if (!active() || isBusy() || !OUT_KEYS.includes(e.code) || e.code === 'Space' || D.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(D.activeElement.tagName)) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && noOut) toast?.(noOut);
+    if (!active() || (id !== 'hm-ui' && isBusy()) || !OUT_KEYS.includes(e.code) || e.code === 'Space' || D.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(D.activeElement.tagName)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && !isBusy() && noOut) toast?.(noOut);
   }, true);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   return {
