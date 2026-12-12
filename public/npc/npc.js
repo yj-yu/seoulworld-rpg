@@ -702,7 +702,10 @@ export function createNpcManager(
     }
     cands.sort((a, b) => (!!b.l - !!a.l) || (a.d - b.d)); lastCands = cands.length;
     const keptCr = new Set();
-    const crMax0 = CROWD_MAX + (pl?.mul(px, pz, h, wkEnd) > 1.5 ? 18 : 0), fullCap = rc ? rc.cap(crMax0) : crMax0, crMax = low ? min(7, fullCap) : fullCap;
+    const crMax0 = CROWD_MAX + (pl?.mul(px, pz, h, wkEnd) > 1.5 ? 18 : 0);
+    let crMax = rc ? rc.cap(crMax0) : crMax0;
+    // low spec: at most 7 walkers (the people-in-view cap above still applies first)
+    if (low) crMax = min(7, crMax);
     lastRc = rc && { h, f: rc.f, cap: crMax, market: rc.market, night: rc.night, nightW: rc.nightW, down: rc.down, uni: rc.uni, terminal: rc.terminal, mul: rc.mul, we: rc.we };
     for (let i = 0; i < cands.length && cr.length < crMax; i++) {
       const it = cands[i];
@@ -1023,10 +1026,11 @@ export function createNpcManager(
       const rem = d2(tx, tz, a.x, a.z);
       // [BLDG-B] crowd citizens are made without wt (mkA, isCrowd): `undefined < .05` is false, so they crossed without looking at the
       // pedestrian light; a missing wt counts as 0
-      // [BLDG-B] and not on the flashing walk light (pedGo ahead): in its last seconds the walk light blinks, green and off every .25 s
-      // (signalPhaseState blinkOn), so a single look went one quarter second and not the next; walk now, .25 and .5 s on means a
-      // steady walk light with at least .25 s of it left
-      if (a.xg && !(a.wt >= .05)) { const [mx, mz, dx, dz] = a.xg === 1 ? [(a.x + tx) / 2, (a.z + tz) / 2, tx - a.x, tz - a.z] : a.xg; if (!pedGo || pedGo(mx, mz, dx, dz) && pedGo(mx, mz, dx, dz, .25) && pedGo(mx, mz, dx, dz, .5)) a.xg = 0; else a.wt = .3; }
+      // [BLDG-B] and only on a steady walk light, now and .5 s on (pedGo steady): in its last seconds the walk light blinks, green and
+      // off every .25 s (signalPhaseState blinkOn), and a look on a green flash could pass with the light off the next frame; sampling
+      // (now, .25 and .5 s on) still missed the flash that ends steady again at 10.5 s on no-arrow lights (src/traffic/index.js
+      // signalFlash, tests/ped-walk-steady.mjs)
+      if (a.xg && !(a.wt >= .05)) { const [mx, mz, dx, dz] = a.xg === 1 ? [(a.x + tx) / 2, (a.z + tz) / 2, tx - a.x, tz - a.z] : a.xg; if (!pedGo || pedGo(mx, mz, dx, dz, 0, 1) && pedGo(mx, mz, dx, dz, .5, 1)) a.xg = 0; else a.wt = .3; }
       const nc = a.talkT > 0 && a.w, spc = a.specT > 0, tk = !cr && open && sel?.uuid === a.npc.uuid, hl = a.hl && !ride, gr = a.grT > 0 && a.grW;
       // 반응: 사고가 나면 22m 안 사람들이 둘러서서 보고 셋 중 하나는 휴대폰으로 신고한다. 걸어서 가까이 지나가면 손을 흔든다.
       if (crash && simT - crash.t < .4 && a !== crash.a && !a.kdT && !a.st && !(a.wt > 99) && d2(a.x, a.z, crash.x, crash.z) < 22) {
